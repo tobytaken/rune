@@ -572,6 +572,49 @@ fn full_screen_requests_latch_and_last_call_wins() {
 }
 
 #[test]
+fn a_headless_harness_takes_window_asks_and_confirms_them_as_the_window_system() {
+    use crate::el::text;
+    use crate::runtime::Runtime;
+    use crate::{Cx, El, Env};
+
+    fn view(_: &(), cx: &mut Cx<()>) -> El {
+        let maximized = if cx.is_maximized() { "maximized" } else { "restored" };
+        let full_screen = if cx.is_full_screen() { "full screen" } else { "windowed" };
+        text(format!("{maximized}, {full_screen}")).key("state")
+    }
+    fn shown(rt: &mut Runtime<()>) -> String {
+        rt.frame(0.0);
+        rt.accessibility_json().to_string()
+    }
+
+    let mut rt = Runtime::new((), view, (400.0, 200.0), Env::new(true, 1.0));
+    assert!(shown(&mut rt).contains("restored, windowed"));
+    assert!(!rt.take_maximize_ask());
+    assert_eq!(rt.take_full_screen_ask(), None);
+
+    // Asked, and nothing changes until the harness confirms, as a window confirms.
+    rt.update(|_, tx| tx.toggle_maximized());
+    assert!(rt.take_maximize_ask());
+    assert!(!rt.take_maximize_ask(), "taken once");
+    assert!(shown(&mut rt).contains("restored, windowed"));
+    rt.set_maximized(true);
+    assert!(rt.is_maximized() && !rt.is_full_screen());
+    assert!(shown(&mut rt).contains("maximized, windowed"));
+
+    // A toggle asks for the other state than the confirmed one; a set asks for what it says.
+    rt.update(|_, tx| tx.toggle_full_screen());
+    assert_eq!(rt.take_full_screen_ask(), Some(true));
+    assert_eq!(rt.take_full_screen_ask(), None, "taken once");
+    rt.set_full_screen(true);
+    assert!(rt.is_full_screen());
+    assert!(shown(&mut rt).contains("maximized, full screen"));
+    rt.update(|_, tx| tx.toggle_full_screen());
+    assert_eq!(rt.take_full_screen_ask(), Some(false));
+    rt.update(|_, tx| tx.set_full_screen(true));
+    assert_eq!(rt.take_full_screen_ask(), Some(true));
+}
+
+#[test]
 fn own_frame_caption_buttons_follow_resolved_color_scheme_and_override() {
     use crate::el::el;
     use crate::runtime::Runtime;

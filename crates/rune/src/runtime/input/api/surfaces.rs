@@ -156,6 +156,10 @@ impl<S: 'static> Runtime<S> {
         core_mut pub(crate) fn take_toggle_maximized(&mut self) -> bool;
         #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
         core_mut pub(crate) fn take_full_screen_request(&mut self) -> Option<crate::el::FullScreenRequest>;
+        core_mut pub fn take_maximize_ask(&mut self) -> bool;
+        core_mut pub fn take_full_screen_ask(&mut self) -> Option<bool>;
+        core pub fn is_maximized(&self) -> bool;
+        core pub fn is_full_screen(&self) -> bool;
         #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
         core_mut pub(crate) fn take_window_menu(&mut self) -> Option<WindowMenu>;
         core pub(crate) fn titlebar_set(&self) -> crate::titlebar::TitlebarSet;

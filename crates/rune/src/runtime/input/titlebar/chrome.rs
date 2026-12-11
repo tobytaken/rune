@@ -168,6 +168,23 @@ impl RuntimeCore {
         self.host.titlebar.full_screen.take()
     }
 
+    /// Takes a `Tx::toggle_maximized`, for a harness that stands in for the window system in a
+    /// headless run: it confirms the new state with `Runtime::set_maximized`, as a window does.
+    pub fn take_maximize_ask(&mut self) -> bool {
+        self.take_toggle_maximized()
+    }
+
+    /// Takes a `Tx::toggle_full_screen` or `Tx::set_full_screen` as the state it asks for, `true`
+    /// for full screen, for a harness that stands in for the window system in a headless run: it
+    /// confirms the state with `Runtime::set_full_screen`, as a window does.
+    pub fn take_full_screen_ask(&mut self) -> Option<bool> {
+        let full_screen = self.is_full_screen();
+        self.take_full_screen_request().map(|request| match request {
+            crate::el::FullScreenRequest::Toggle => !full_screen,
+            crate::el::FullScreenRequest::Set(on) => on,
+        })
+    }
+
     /// The window menu a secondary click on a drag region or an unclaimed Alt+Space asked for,
     /// for the shell to open.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]

@@ -119,8 +119,9 @@ impl Tx {
 
     /// Maximize this window after this handler, or restore it when it is maximized, as its
     /// maximize button would (macOS zooms). Does nothing for overlays, macOS non-activating
-    /// panels, and headless runs. Read the confirmed OS state with [`crate::Cx::is_maximized`]
-    /// or [`Tx::window_maximized`].
+    /// panels, and headless runs, where a harness standing in for the window system can take it
+    /// (`Runtime::take_maximize_ask`). Read the confirmed OS state with
+    /// [`crate::Cx::is_maximized`] or [`Tx::window_maximized`].
     pub fn toggle_maximized(&mut self) {
         self.cold_mut().toggle_maximized = true;
     }
@@ -128,7 +129,9 @@ impl Tx {
     /// Take this window full screen after this handler, or bring it back, as macOS's green
     /// button and Electron's `setFullScreen` do: on Windows and Linux a borderless window over
     /// its display, which hides a custom titlebar's caption buttons (`Cx::chrome_insets`).
-    /// Does nothing for overlays, macOS non-activating panels, and headless runs. When both
+    /// Does nothing for overlays, macOS non-activating panels, and headless runs, where a
+    /// harness standing in for the window system can take it (`Runtime::take_full_screen_ask`,
+    /// which [`Self::set_full_screen`] answers too). When both
     /// `toggle_full_screen` and [`Self::set_full_screen`] run in one turn, the last call wins.
     /// On web (`wasm32`), calls the browser Fullscreen API synchronously on input commits
     /// (targeting `document.documentElement` for full-window pages and the canvas container for
