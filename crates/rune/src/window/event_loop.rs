@@ -306,7 +306,7 @@ fn run_configured(factory: Factory, args: Args, config: LaunchConfig) -> Result<
         on_display_close: Vec::new(),
         display_watch: super::displays::DisplayWatch::default(),
         power_watch: crate::power::PowerWatch::default(),
-        app_active_watch: crate::app_active::AppActiveWatch::default(),
+        app_active_watch: crate::app::active_app::AppActiveWatch::default(),
         clipboard_watch: crate::clipboard::watch::ClipboardWatch::default(),
         memory_pressure: crate::platform::memory_pressure::MemoryPressureWatch::default(),
         session_lock: super::session_lock::SessionLockController::default(),

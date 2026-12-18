@@ -8,7 +8,7 @@
 //! and leaves the app active.
 
 #[cfg(target_os = "macos")]
-#[path = "app_active/macos.rs"]
+#[path = "active_app/macos.rs"]
 mod macos;
 
 pub(crate) type OnAppActive<S> = fn(&mut S, bool, &mut crate::Tx);
@@ -77,5 +77,5 @@ impl AppActiveWatch {
 }
 
 #[cfg(test)]
-#[path = "app_active/tests.rs"]
+#[path = "active_app/tests.rs"]
 mod tests;

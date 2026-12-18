@@ -269,7 +269,7 @@ pub(crate) struct TypedWindowApp<S: 'static> {
     pub(super) keep_visible_during_quit_cleanup: bool,
     pub(super) on_reopen: Option<fn(&mut S, bool, &mut Tx) -> bool>,
     pub(super) on_power: Option<crate::power::OnPower<S>>,
-    pub(super) on_app_active: Option<crate::app_active::OnAppActive<S>>,
+    pub(super) on_app_active: Option<crate::app::active_app::OnAppActive<S>>,
     pub(super) on_clipboard_change: Option<crate::clipboard::watch::OnClipboardChange<S>>,
     pub(super) on_open_args: Option<crate::open_url::incoming::OnOpenArgs<S>>,
     pub(super) on_spotlight_open: Option<crate::spotlight::OnSpotlightOpen<S>>,

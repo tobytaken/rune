@@ -11,7 +11,6 @@ compile_error!(
 );
 
 mod app;
-mod app_active;
 mod flight;
 mod frame;
 mod haptics;
