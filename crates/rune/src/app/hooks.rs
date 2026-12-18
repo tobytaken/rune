@@ -365,6 +365,14 @@ impl<S: 'static> App<S> {
         /// });
         /// ```
         on_power(f: fn(&mut S, crate::PowerEvent, &mut Tx)) => on_power;
+        /// macOS: runs on the UI thread, once per change, when the app becomes the active app
+        /// (`true`) or stops being it (`false`): `NSApplicationDidBecomeActiveNotification` and
+        /// `NSApplicationDidResignActiveNotification`, as ⌘⇥, a click into another app or the Dock
+        /// switch apps. Unlike [`Self::on_focus`], a panel of the app's own taking key status (an
+        /// open panel, an alert) changes nothing here. It runs in an update on every live window
+        /// whose app has it (hidden ones too), from the first change after a window opened. Never
+        /// called on other platforms. Headless scripts deliver it with `{"app_active": false}`.
+        on_app_active(f: fn(&mut S, bool, &mut Tx)) => on_app_active;
         /// Runs on the UI thread when the OS clipboard changes. Strictly opt-in: no listener or
         /// background watcher runs unless registered (Windows `WM_CLIPBOARDUPDATE`, macOS 250 ms
         /// `NSPasteboard.changeCount` poll, Linux Wayland data-control / focused `wl_data_device`

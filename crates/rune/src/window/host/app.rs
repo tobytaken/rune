@@ -79,6 +79,8 @@ pub(crate) trait WindowApp {
     fn queue_on_reopen(&mut self, has_visible_windows: bool) -> Option<Arc<AtomicBool>>;
     fn has_power(&self) -> bool;
     fn queue_on_power(&mut self, event: crate::PowerEvent) -> bool;
+    fn has_app_active(&self) -> bool;
+    fn queue_on_app_active(&mut self, active: bool) -> bool;
     fn has_clipboard_change(&self) -> bool;
     fn queue_on_clipboard_change(&mut self) -> bool;
     /// Whether the app set `App::on_window_event`.
@@ -228,6 +230,7 @@ pub(in crate::window) fn test_app_with_requests<S: 'static>(
         keep_visible_during_quit_cleanup: false,
         on_reopen: None,
         on_power: None,
+        on_app_active: None,
         on_clipboard_change: None,
         on_open_args: None,
         on_spotlight_open: None,
@@ -266,6 +269,7 @@ pub(crate) struct TypedWindowApp<S: 'static> {
     pub(super) keep_visible_during_quit_cleanup: bool,
     pub(super) on_reopen: Option<fn(&mut S, bool, &mut Tx) -> bool>,
     pub(super) on_power: Option<crate::power::OnPower<S>>,
+    pub(super) on_app_active: Option<crate::app_active::OnAppActive<S>>,
     pub(super) on_clipboard_change: Option<crate::clipboard::watch::OnClipboardChange<S>>,
     pub(super) on_open_args: Option<crate::open_url::incoming::OnOpenArgs<S>>,
     pub(super) on_spotlight_open: Option<crate::spotlight::OnSpotlightOpen<S>>,
@@ -306,6 +310,7 @@ impl<S: 'static> TypedWindowApp<S> {
             keep_visible_during_quit_cleanup: false,
             on_reopen: None,
             on_power: None,
+            on_app_active: None,
             on_clipboard_change: None,
             on_open_args: None,
             on_spotlight_open: None,
@@ -373,6 +378,7 @@ impl<S: 'static> TypedWindowApp<S> {
             keep_visible_during_quit_cleanup: false,
             on_reopen: None,
             on_power: None,
+            on_app_active: None,
             on_clipboard_change: None,
             on_open_args: None,
             on_spotlight_open: None,
@@ -397,6 +403,7 @@ impl<S: 'static> TypedWindowApp<S> {
             app.on_close_request, app.on_quit_request, app.on_open_failed, app.on_close, app.on_rest, app.on_memory_warning, app.on_active_trim, app.on_reopen, app.on_power, app.on_clipboard_change, app.on_quit, app.on_quit_cleanup, app.keep_visible_during_quit_cleanup,
         );
         let on_open_args = app.on_open_args.take();
+        let on_app_active = app.on_app_active;
         let on_spotlight_open = app.on_spotlight_open.take();
         let on_share = app.on_share.take();
         let on_services = std::mem::take(&mut app.on_services);
@@ -420,7 +427,7 @@ impl<S: 'static> TypedWindowApp<S> {
         };
         let turn_scope = rt.take_turn_scope();
         Self {
-            rt, shared, shared_waker: waker, shared_defaults: Some(shared_defaults), comp, on_frame_drawn: None, on_close_request, on_quit_request, on_open_failed, on_close, on_rest, on_memory_warning, on_active_trim, on_quit, on_quit_cleanup, keep_visible_during_quit_cleanup, on_reopen, on_power, on_clipboard_change, on_open_args, on_spotlight_open, on_share, on_services, on_window_event, on_geometry, on_placement, on_edr, turn_scope, turn_scope_key: None,
+            rt, shared, shared_waker: waker, shared_defaults: Some(shared_defaults), comp, on_frame_drawn: None, on_close_request, on_quit_request, on_open_failed, on_close, on_rest, on_memory_warning, on_active_trim, on_quit, on_quit_cleanup, keep_visible_during_quit_cleanup, on_reopen, on_power, on_app_active, on_clipboard_change, on_open_args, on_spotlight_open, on_share, on_services, on_window_event, on_geometry, on_placement, on_edr, turn_scope, turn_scope_key: None,
             keep_layout, kept_layout: layout_seed,
             #[cfg(all(debug_assertions, not(target_os = "android")))]
             dev_state,
@@ -633,6 +640,20 @@ impl<S: 'static> WindowApp for TypedWindowApp<S> {
             crate::hot::patched_or_original!("on_power", f, s, event, tx);
             #[cfg(not(feature = "hot"))]
             f(s, event, tx);
+            true
+        }));
+        true
+    }
+
+    fn has_app_active(&self) -> bool { self.on_app_active.is_some() }
+
+    fn queue_on_app_active(&mut self, active: bool) -> bool {
+        let Some(f) = self.on_app_active else { return false };
+        self.shared.queue_update(Box::new(move |s, tx| {
+            #[cfg(feature = "hot")]
+            crate::hot::patched_or_original!("on_app_active", f, s, active, tx);
+            #[cfg(not(feature = "hot"))]
+            f(s, active, tx);
             true
         }));
         true

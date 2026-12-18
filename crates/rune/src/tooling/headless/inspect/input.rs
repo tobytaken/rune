@@ -228,6 +228,14 @@ fn dispatch_headless_input_inner(
                     }
                 }
             }
+            Kind::AppActive(active) => {
+                for w in &mut pool.windows {
+                    if !w.finished() {
+                        w.app.run_app_active(*active);
+                        w.inspect.redraw = true;
+                    }
+                }
+            }
             Kind::ClipboardChange => {
                 for w in &mut pool.windows {
                     if !w.finished() {

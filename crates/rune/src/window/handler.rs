@@ -276,6 +276,11 @@ impl ApplicationHandler<WakeEvent> for Windows {
                     this.cleanup(event_loop);
                     return;
                 }
+                WakeEvent::AppActive(active) => {
+                    this.app_active(event_loop, *active);
+                    this.cleanup(event_loop);
+                    return;
+                }
                 WakeEvent::ClipboardChange => {
                     this.clipboard_change(event_loop);
                     this.cleanup(event_loop);

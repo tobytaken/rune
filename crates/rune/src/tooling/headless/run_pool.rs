@@ -269,6 +269,7 @@ pub(super) fn run_headless_pool(
                 }
                 Kind::Reopen => {}
                 Kind::Power(event) => for w in &mut pool.windows { if !w.finished() { w.app.run_power(*event); } },
+                Kind::AppActive(active) => for w in &mut pool.windows { if !w.finished() { w.app.run_app_active(*active); } },
                 Kind::ClipboardChange => for w in &mut pool.windows { if !w.finished() { w.app.run_clipboard_change(); } },
                 Kind::CloseRequest if !pool.quitting() => { pool.windows[target_idx].close_requested(); }
                 Kind::CloseRequest => {}

@@ -98,6 +98,11 @@ pub(crate) enum WakeEvent {
     #[cfg(not(target_arch = "wasm32"))]
     #[cfg_attr(not(any(target_os = "macos", target_os = "windows", all(target_os = "linux", feature = "dbus"))), allow(dead_code))]
     Power(crate::PowerEvent),
+    /// The app became the active app or stopped being it (`crate::app_active`); delivered to
+    /// every live host's `App::on_app_active`.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    AppActive(bool),
     /// OS clipboard changed (`crate::clipboard::watch`); delivered to every live host's `App::on_clipboard_change`.
     #[cfg(not(target_arch = "wasm32"))]
     ClipboardChange,
@@ -264,6 +269,10 @@ pub(crate) trait AnyHost {
     fn has_power_hook(&self) -> bool { false }
     /// Runs `App::on_power` as an update.
     fn power_hook(&mut self, _event_loop: &ActiveEventLoop, _event: crate::PowerEvent) {}
+    /// Whether this live host has `App::on_app_active` registered (overlays return false).
+    fn has_app_active_hook(&self) -> bool { false }
+    /// Runs `App::on_app_active` as an update.
+    fn app_active_hook(&mut self, _event_loop: &ActiveEventLoop, _active: bool) {}
     /// Whether this live host has `App::on_clipboard_change` registered (overlays return false).
     fn has_clipboard_change_hook(&self) -> bool { false }
     /// Runs `App::on_clipboard_change` as an update.

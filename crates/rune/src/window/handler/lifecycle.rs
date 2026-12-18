@@ -91,6 +91,7 @@ impl Windows {
             }
             app_events::install_quit(&this.hosts, &this.proxy);
             this.power_watch.sync(&this.hosts, &this.proxy);
+            this.app_active_watch.sync(&this.hosts, &this.proxy);
             this.clipboard_watch.sync(&this.hosts, &this.proxy);
             this.memory_pressure.start(&this.proxy);
             crate::open_url::incoming::settle();
@@ -310,6 +311,7 @@ impl Windows {
         self.session_lock.exiting();
         self.display_watch.shutdown();
         self.power_watch.shutdown();
+        self.app_active_watch.shutdown();
         self.clipboard_watch.shutdown();
         self.memory_pressure.shutdown();
         let step = app_events::exiting_hosts(

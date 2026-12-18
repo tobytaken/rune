@@ -201,6 +201,8 @@ impl AnyHost for Host {
     }
     fn has_power_hook(&self) -> bool { !self.life.finished() && self.app.has_power() }
     fn power_hook(&mut self, event_loop: &ActiveEventLoop, event: crate::PowerEvent) { self.in_turn(|h| h.run_app_hook_in_turn(event_loop, |a| a.queue_on_power(event))) }
+    fn has_app_active_hook(&self) -> bool { !self.life.finished() && self.app.has_app_active() }
+    fn app_active_hook(&mut self, event_loop: &ActiveEventLoop, active: bool) { self.in_turn(|h| h.run_app_hook_in_turn(event_loop, |a| a.queue_on_app_active(active))) }
     fn has_clipboard_change_hook(&self) -> bool { !self.life.finished() && self.app.has_clipboard_change() }
     fn clipboard_change_hook(&mut self, event_loop: &ActiveEventLoop) { self.in_turn(|h| h.run_app_hook_in_turn(event_loop, |a| a.queue_on_clipboard_change())) }
     fn memory_warning(&mut self, event_loop: &ActiveEventLoop) { self.in_turn(|h| h.memory_warning_in_turn(event_loop)) }

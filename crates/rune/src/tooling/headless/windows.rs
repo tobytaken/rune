@@ -160,6 +160,7 @@ impl HostedWindow {
         let on_frame_encoded = app.on_frame_encoded.take();
         let observability = crate::frame::stage::new_host_observability(app.observability.take(), Some(&key));
         let on_share = app.on_share.take();
+        let on_app_active = app.on_app_active;
         let on_services = std::mem::take(&mut app.on_services);
         let settle_ready = app.settle_ready.take();
         let (playground, attach_playground) = (app.playground.take(), app.attach_playground);
@@ -204,7 +205,7 @@ impl HostedWindow {
         };
         let mut typed: Box<dyn HeadlessApp> = Box::new(TypedHeadlessApp {
             rt, shared, shared_waker: wake.waker(), shared_defaults: Some(shared_defaults), comp, on_close_request, on_quit_request, on_close, on_quit,
-            on_quit_cleanup, keep_visible_during_quit_cleanup, on_reopen, on_power, on_clipboard_change, on_open_url, on_open_files, on_share, on_services, settle_ready,
+            on_quit_cleanup, keep_visible_during_quit_cleanup, on_reopen, on_power, on_app_active, on_clipboard_change, on_open_url, on_open_files, on_share, on_services, settle_ready,
         });
         typed.rt_mut().headless_chrome(chrome, titlebar, options.borderless);
         typed.rt_mut().transparent = transparent;

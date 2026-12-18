@@ -34,6 +34,8 @@ pub(crate) enum Kind {
     Reopen,
     /// A system power or session-lock transition (`App::on_power`).
     Power(crate::PowerEvent),
+    /// The app became the active app or stopped being it (`App::on_app_active`).
+    AppActive(bool),
     /// An OS clipboard change notification (`App::on_clipboard_change`).
     ClipboardChange,
     /// A user-initiated close request (`App::on_close_request`).
@@ -123,7 +125,7 @@ impl Kind {
             | Kind::SmartMagnify | Kind::ButtonDown(_) | Kind::ButtonUp(_) => true,
             Kind::Physical(ev) => !matches!(ev, crate::PhysicalInput::FocusLost),
             Kind::Mark(_) | Kind::SelectWindow(_) | Kind::AwaitKey { .. } | Kind::Focus(_)
-            | Kind::FocusKey { .. } | Kind::Reopen | Kind::Power(_) | Kind::ClipboardChange
+            | Kind::FocusKey { .. } | Kind::Reopen | Kind::Power(_) | Kind::AppActive(_) | Kind::ClipboardChange
             | Kind::CloseRequest | Kind::QuitRequest(_) | Kind::OpenUrl(_) | Kind::OpenFiles(_)
             | Kind::Service { .. } | Kind::Share(_) | Kind::Prefer(_) | Kind::TextScale(_) | Kind::Menu(_)
             | Kind::PopupMenu(_) | Kind::FileDialog(_) | Kind::FileDialogFiles(_)
@@ -200,7 +202,7 @@ pub(crate) fn script_input_at(
         Kind::PhysicalKey(event, k, base) => core.physical_key_input(app, event.clone(), k.clone(), *base),
         Kind::Prefer(prefs) => prefs.apply_to(core),
         Kind::TextScale(scale) => { core.set_system_text_scale(*scale); }
-        Kind::Mark(_) | Kind::SelectWindow(_) | Kind::AwaitKey { .. } | Kind::Reopen | Kind::Power(_) | Kind::ClipboardChange | Kind::CloseRequest | Kind::QuitRequest(_) | Kind::OpenUrl(_) | Kind::OpenFiles(_) | Kind::Service { .. } | Kind::Share(_) | Kind::Menu(_) | Kind::PopupMenu(_)
+        Kind::Mark(_) | Kind::SelectWindow(_) | Kind::AwaitKey { .. } | Kind::Reopen | Kind::Power(_) | Kind::AppActive(_) | Kind::ClipboardChange | Kind::CloseRequest | Kind::QuitRequest(_) | Kind::OpenUrl(_) | Kind::OpenFiles(_) | Kind::Service { .. } | Kind::Share(_) | Kind::Menu(_) | Kind::PopupMenu(_)
         | Kind::FileDialog(_) | Kind::FileDialogFiles(_) | Kind::UserPresence(_) | Kind::Shortcut(_) | Kind::Resize(..) => return false,
     }
     true
@@ -335,6 +337,7 @@ impl Ev {
             Kind::FocusKey { key, ring } => ScriptEvent::FocusKey { key: key.clone(), ring: *ring },
             Kind::Reopen => ScriptEvent::Reopen,
             Kind::Power(event) => ScriptEvent::Power(*event),
+            Kind::AppActive(active) => ScriptEvent::AppActive(*active),
             Kind::ClipboardChange => ScriptEvent::ClipboardChange,
             Kind::CloseRequest => ScriptEvent::CloseRequest,
             Kind::QuitRequest(None) => ScriptEvent::QuitRequest,

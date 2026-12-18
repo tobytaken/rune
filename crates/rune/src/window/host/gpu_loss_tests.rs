@@ -232,6 +232,7 @@ fn close_request_defer_and_poll_hidden_title_work_while_latched_without_redraw()
         keep_visible_during_quit_cleanup: false,
         on_reopen: None,
         on_power: None,
+        on_app_active: None,
         on_clipboard_change: None,
         on_open_args: None,
         on_spotlight_open: None, on_share: None, on_services: Default::default(),

@@ -45,6 +45,7 @@ fn make_app<S: 'static>(
         keep_visible_during_quit_cleanup: false,
         on_reopen,
         on_power,
+        on_app_active: None,
         on_clipboard_change,
         on_open_url,
         on_open_files,

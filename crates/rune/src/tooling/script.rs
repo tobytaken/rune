@@ -129,6 +129,10 @@ pub(crate) fn try_parse_script_bounded(
             out.push(Ev { t, kind: Kind::ClipboardChange, pos: Pos::Rel(0.0, 0.0) });
             continue;
         }
+        if let Some(active) = e["app_active"].as_bool() {
+            out.push(Ev { t, kind: Kind::AppActive(active), pos: Pos::Rel(0.0, 0.0) });
+            continue;
+        }
         if let Some(power) = e["power"].as_str() {
             let event = match power {
                 "sleep" | "will-sleep" | "will_sleep" => crate::PowerEvent::WillSleep,

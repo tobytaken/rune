@@ -403,6 +403,41 @@ fn headless_script_quit_request_distinguishes_user_from_session_end() {
 }
 
 #[test]
+fn headless_script_app_active_runs_on_app_active_hook_and_publishes_script_events() {
+    if !crate::render::Gpu::test_adapter_available() { return; }
+    let _turn = super::headless_run::test_turn();
+    let pid = std::process::id();
+    let script = std::env::temp_dir().join(format!("rune-app-active-{pid}.json"));
+    let tree = std::env::temp_dir().join(format!("rune-app-active-tree-{pid}.json"));
+    std::fs::write(&script, r#"[{"t": 0.0, "app_active": false}, {"t": 0.02, "app_active": true}]"#).unwrap();
+
+    fn view(seen: &Vec<bool>, _: &mut crate::Cx<Vec<bool>>) -> crate::El {
+        let label = format!("active:{}", seen.iter().map(|a| if *a { "in" } else { "out" }).collect::<Vec<_>>().join(","));
+        crate::el().w_full().h_full().child(crate::text(label).key("status"))
+    }
+    let spec = crate::AppSpec::new("app-active-script", (240.0, 60.0), Vec::new, view);
+    let app = crate::App::new(spec).on_app_active(|seen, active, _| seen.push(active));
+    super::headless(app, super::Args {
+        script: Some(script.clone()),
+        tree: Some(tree.clone()),
+        frames: Some(6),
+        fps: 60.0,
+        scale: Some(1.0),
+        ..Default::default()
+    });
+    let dump = std::fs::read_to_string(&tree).unwrap();
+    std::fs::remove_file(&script).ok();
+    std::fs::remove_file(&tree).ok();
+    assert!(dump.contains("active:out,in"), "expected both scripted changes in order in tree dump: {dump}");
+    let run = super::headless_run().expect("headless run published");
+    let changes: Vec<_> = run.events().iter().filter_map(|e| match e.event {
+        super::ScriptEvent::AppActive(active) => Some(active),
+        _ => None,
+    }).collect();
+    assert_eq!(changes, [false, true]);
+}
+
+#[test]
 fn headless_script_power_events_run_on_power_hook_and_publish_script_events() {
     if !crate::render::Gpu::test_adapter_available() { return; }
     let _turn = super::headless_run::test_turn();

@@ -71,6 +71,7 @@ impl Windows {
             }
             self.display_watch.shutdown();
             self.power_watch.shutdown();
+            self.app_active_watch.shutdown();
             self.clipboard_watch.shutdown();
             self.memory_pressure.shutdown();
         }
@@ -118,6 +119,7 @@ impl Windows {
         }
         if !exiting && !should_exit {
             self.power_watch.sync(&self.hosts, &self.proxy);
+            self.app_active_watch.sync(&self.hosts, &self.proxy);
             self.clipboard_watch.sync(&self.hosts, &self.proxy);
         }
         if should_exit && !(ok && crate::quit::programmatic_quit()) {

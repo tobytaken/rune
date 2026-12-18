@@ -148,6 +148,9 @@ pub enum ScriptEvent {
     /// `{"power": "sleep" | "wake" | "dark-wake" | "lock" | "unlock" | "session-active" | "session-inactive"}`:
     /// a system power/lock event (`App::on_power`); `"wake"` takes optional `"user": false`.
     Power(crate::PowerEvent),
+    /// `{"app_active": true | false}`: the app became the active app or stopped being it
+    /// (`App::on_app_active`).
+    AppActive(bool),
     /// `{"clipboard_change": true}`: OS clipboard changed (`App::on_clipboard_change`).
     ClipboardChange,
     /// `{"close_request": true}`: a user-initiated close request (`App::on_close_request`).

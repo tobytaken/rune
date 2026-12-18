@@ -276,6 +276,16 @@ impl Windows {
         );
     }
 
+    /// Delivers the app becoming the active app, or stopping, to every live host's
+    /// `App::on_app_active` hook.
+    pub(super) fn app_active(&mut self, event_loop: &ActiveEventLoop, active: bool) {
+        for host in self.hosts.iter_mut().flatten() {
+            if !host.finished() {
+                host.app_active_hook(event_loop, active);
+            }
+        }
+    }
+
     /// Delivers an OS clipboard change notification to every live host's
     /// `App::on_clipboard_change` hook.
     pub(super) fn clipboard_change(&mut self, event_loop: &ActiveEventLoop) {

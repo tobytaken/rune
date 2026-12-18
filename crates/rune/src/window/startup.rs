@@ -159,6 +159,8 @@ pub(super) struct Windows {
     pub(super) display_watch: displays::DisplayWatch,
     /// Platform system sleep/wake and screen-lock watcher for `App::on_power`.
     pub(super) power_watch: crate::power::PowerWatch,
+    /// Platform app-activation watcher for `App::on_app_active`.
+    pub(super) app_active_watch: crate::app_active::AppActiveWatch,
     /// Opt-in platform clipboard change watcher for `App::on_clipboard_change`.
     pub(super) clipboard_watch: crate::clipboard::watch::ClipboardWatch,
     /// Desktop OS memory-pressure monitor driving `rest::low_memory()` and `App::on_memory_warning`.
@@ -253,6 +255,7 @@ impl Windows {
             }
             app_events::sync_quit_request_hooks(&self.hosts);
             self.power_watch.sync(&self.hosts, &self.proxy);
+            self.app_active_watch.sync(&self.hosts, &self.proxy);
             self.clipboard_watch.sync(&self.hosts, &self.proxy);
         }
     }

@@ -17,6 +17,7 @@ pub(super) trait HeadlessApp {
     fn with_driver(&mut self, f: &mut dyn FnMut(&mut RuntimeCore, &mut dyn AppDriver));
     fn run_reopen(&mut self);
     fn run_power(&mut self, event: crate::PowerEvent);
+    fn run_app_active(&mut self, active: bool);
     fn run_clipboard_change(&mut self);
     fn run_close_request(&mut self) -> crate::CloseResponse;
     fn run_on_close(&mut self);
@@ -145,6 +146,7 @@ pub(super) struct TypedHeadlessApp<S: 'static> {
     pub(super) keep_visible_during_quit_cleanup: bool,
     pub(super) on_reopen: Option<fn(&mut S, bool, &mut Tx) -> bool>,
     pub(super) on_power: Option<crate::power::OnPower<S>>,
+    pub(super) on_app_active: Option<crate::app_active::OnAppActive<S>>,
     pub(super) on_clipboard_change: Option<crate::clipboard::watch::OnClipboardChange<S>>,
     pub(super) on_open_url: Option<crate::open_url::incoming::OnOpenUrl<S>>,
     pub(super) on_open_files: Option<crate::open_url::incoming::OnOpenFiles<S>>,
@@ -165,6 +167,9 @@ impl<S: 'static> HeadlessApp for TypedHeadlessApp<S> {
     }
     fn run_power(&mut self, event: crate::PowerEvent) {
         if let Some(f) = self.on_power { self.rt.update(|s, tx| f(s, event, tx)); }
+    }
+    fn run_app_active(&mut self, active: bool) {
+        if let Some(f) = self.on_app_active { self.rt.update(|s, tx| f(s, active, tx)); }
     }
     fn run_clipboard_change(&mut self) {
         if let Some(f) = self.on_clipboard_change { self.rt.update(f); }

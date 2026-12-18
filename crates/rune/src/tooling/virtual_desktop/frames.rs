@@ -220,6 +220,8 @@ pub(crate) fn run(windows: Vec<AnyWindowSpec>, mut selected: Option<usize>, args
                 Kind::Reopen => desk.reopen(&args, accessory, &desktop, real_t, Some(k), &mut selected)?,
                 Kind::Power(event) => for member in &mut desk.members { member.power_hook(*event); },
                 Kind::ClipboardChange => for member in &mut desk.members { member.clipboard_change_hook(); },
+                // The virtual desktop has no app-level hooks beyond power and the clipboard.
+                Kind::AppActive(_) => {}
                 Kind::Prefer(p) => { let patch = crate::tooling::LivePrefs::from_prefer(*p); desk.script_prefs.merge_from(patch); for m in &mut desk.members { m.apply_prefs(patch); } }
                 Kind::TextScale(s) => { let patch = crate::tooling::LivePrefs::from_text_scale(*s); desk.script_prefs.merge_from(patch); for m in &mut desk.members { m.apply_prefs(patch); } }
                 Kind::CloseRequest => {

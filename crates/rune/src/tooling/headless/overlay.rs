@@ -27,6 +27,7 @@ impl HeadlessApp for OverlayHeadlessApp {
     }
     fn run_reopen(&mut self) {}
     fn run_power(&mut self, _event: crate::PowerEvent) {}
+    fn run_app_active(&mut self, _active: bool) {}
     fn run_clipboard_change(&mut self) {}
     fn run_close_request(&mut self) -> crate::CloseResponse { crate::CloseResponse::Defer }
     fn run_on_close(&mut self) {}
