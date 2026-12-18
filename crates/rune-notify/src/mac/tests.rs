@@ -336,6 +336,45 @@ fn configure_content_sets_thread_identifier_and_interruption_level() {
 }
 
 #[test]
+fn configure_content_sets_the_subtitle_and_attaches_the_image() {
+    // A 1×1 PNG, written where the attachment may move it from.
+    const PNG: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00,
+        0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78,
+        0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let dir = std::env::temp_dir().join(format!("rune-notify-image-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a folder for the picture");
+    let picture = dir.join("icon.png");
+    std::fs::write(&picture, PNG).expect("the picture");
+    let note = Notification::new("n-img", "Kites are up").subtitle("example.com").body("The wind is right.").image(&picture);
+    let without = Notification::new("n-plain", "Kites are up").image(dir.join("missing.png"));
+
+    // SAFETY: `UNMutableNotificationContent` and `UNNotificationAttachment` are value classes that
+    // don't need a `.app` bundle; all selectors match their Objective-C properties.
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let content: Retained<AnyObject> = msg_send![class!(UNMutableNotificationContent), new];
+        let ptr = Retained::as_ptr(&content).cast_mut();
+        configure_content(ptr, &note);
+        assert_eq!(string(msg_send![ptr, subtitle]).as_deref(), Some("example.com"));
+        let attachments: *mut AnyObject = msg_send![ptr, attachments];
+        let count: usize = msg_send![attachments, count];
+        assert_eq!(count, 1, "the picture is attached");
+
+        let plain: Retained<AnyObject> = msg_send![class!(UNMutableNotificationContent), new];
+        let plain = Retained::as_ptr(&plain).cast_mut();
+        configure_content(plain, &without);
+        let subtitle = string(msg_send![plain, subtitle]);
+        assert!(subtitle.as_deref().is_none_or(str::is_empty), "no subtitle unless one is given: {subtitle:?}");
+        let attachments: *mut AnyObject = msg_send![plain, attachments];
+        let count: usize = msg_send![attachments, count];
+        assert_eq!(count, 0, "a missing file posts without a picture");
+    });
+    std::fs::remove_dir_all(&dir).expect("the picture's folder goes");
+}
+
+#[test]
 fn delivered_on_and_remove_group_on_read_metadata_and_filter_group() {
     use crate::DeliveredNotification;
 

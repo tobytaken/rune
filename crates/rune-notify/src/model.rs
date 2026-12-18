@@ -63,7 +63,11 @@ pub struct DeliveredNotification {
 pub struct Notification {
     pub(crate) id: String,
     pub(crate) title: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) subtitle: String,
     pub(crate) body: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) image: Option<PathBuf>,
     pub(crate) info: Vec<(String, String)>,
     #[cfg_attr(not(any(target_os = "ios", target_os = "linux", target_os = "macos", target_os = "windows")), allow(dead_code))]
     pub(crate) actions: Vec<Action>,
@@ -99,6 +103,23 @@ impl Notification {
 
     pub fn body(mut self, body: impl Into<String>) -> Self {
         self.body = body.into();
+        self
+    }
+
+    /// A line between the title and the body, such as who the notification is from. macOS shows
+    /// it (`UNMutableNotificationContent.subtitle`); elsewhere it is left out. Empty by default.
+    pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
+        self.subtitle = subtitle.into();
+        self
+    }
+
+    /// A picture shown with the notification: a PNG, JPEG or GIF file, named with its extension.
+    /// macOS attaches it (`UNNotificationAttachment`) and shows it beside the text, larger once the
+    /// notification is expanded; it moves the file into its own store as it posts, so pass a copy
+    /// the app no longer needs. A missing file posts the notification without a picture. Elsewhere
+    /// it is left out.
+    pub fn image(mut self, path: impl Into<PathBuf>) -> Self {
+        self.image = Some(path.into());
         self
     }
 

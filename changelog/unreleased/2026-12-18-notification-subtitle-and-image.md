@@ -1,0 +1,1 @@
+- rune-notify: `Notification::subtitle` (macOS's line between the title and the body) and `Notification::image` (a PNG, JPEG or GIF file macOS attaches beside the text, moving it into its own store as it posts); both are left out elsewhere.

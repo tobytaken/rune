@@ -220,8 +220,15 @@ unsafe fn configure_content(content: *mut AnyObject, n: &Notification) {
     // SAFETY: caller holds an autorelease pool and passes a live `UNMutableNotificationContent`.
     unsafe {
         let _: () = msg_send![content, setTitle: ns(&n.title)];
+        if !n.subtitle.is_empty() {
+            let _: () = msg_send![content, setSubtitle: ns(&n.subtitle)];
+        }
         let _: () = msg_send![content, setBody: ns(&n.body)];
         let _: () = msg_send![content, setUserInfo: dictionary(&n.info)];
+        if let Some(attachment) = n.image.as_deref().and_then(|path| attachment(path)) {
+            let attachments: *mut AnyObject = msg_send![class!(NSArray), arrayWithObject: attachment];
+            let _: () = msg_send![content, setAttachments: attachments];
+        }
         if n.sound {
             let sound: *mut AnyObject = msg_send![class!(UNNotificationSound), defaultSound];
             let _: () = msg_send![content, setSound: sound];
@@ -235,6 +242,34 @@ unsafe fn configure_content(content: *mut AnyObject, n: &Notification) {
             let level = super::model::un_interruption_level(n.urgency);
             let _: () = msg_send![content, setInterruptionLevel: level];
         }
+    }
+}
+
+/// `path`'s picture as a `UNNotificationAttachment`: None for a missing file, or one the center
+/// refuses as it makes the attachment, which then stays where it is.
+unsafe fn attachment(path: &std::path::Path) -> Option<*mut AnyObject> {
+    // `attachmentWithIdentifier:` makes an attachment of a missing file too.
+    if !path.is_file() {
+        return None;
+    }
+    let path = path.to_str()?;
+    // SAFETY: caller holds an autorelease pool; `fileURLWithPath:` takes a live `NSString`, and
+    // `attachmentWithIdentifier:URL:options:error:` takes a live `NSURL`, a null dictionary and an
+    // out-pointer for its `NSError`, returning nil (and the error) for a file it refuses.
+    unsafe {
+        let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: ns(path)];
+        if url.is_null() {
+            return None;
+        }
+        let mut error: *mut AnyObject = std::ptr::null_mut();
+        let attachment: *mut AnyObject = msg_send![
+            class!(UNNotificationAttachment),
+            attachmentWithIdentifier: ns(""),
+            URL: url,
+            options: std::ptr::null::<AnyObject>(),
+            error: &mut error
+        ];
+        (!attachment.is_null() && error.is_null()).then_some(attachment)
     }
 }
 
