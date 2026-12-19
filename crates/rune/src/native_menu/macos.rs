@@ -161,6 +161,8 @@ impl Native {
         for (root, top) in self.tops.drain(..) { super::default_macos::remove_top_if_empty(&root, &top); }
         self.targets.clear();
         DOCK.with(|slot| *slot.borrow_mut() = None);
+        super::default_macos::set_stood_in(Vec::new());
+        super::responder_macos::set(Vec::new());
         super::default_macos::sync_standard(&NSApplication::sharedApplication(self.mtm));
     }
     pub(super) fn set(&mut self, descriptions: &[Description], sink: Sink) -> Result<(), MenuError> {
@@ -181,6 +183,10 @@ impl Native {
         if descriptions.iter().any(|d| d.meta.location != Location::Dock) {
             let _ = super::ensure_default_menu(&app);
         }
+        // The standard items these stand in for leave the menu bar as they go in (`sync_standard`),
+        // and a Rune window's view answers the responder items with keys.
+        super::default_macos::set_stood_in(instead_of(descriptions));
+        super::responder_macos::set(responder_keys(descriptions));
         let mut repeated = Vec::new();
         super::default_macos::adding(&app, || {
             let mut last_app_item: Option<Retained<NSMenuItem>> = None;
@@ -214,8 +220,8 @@ impl Native {
                 if d.meta.replaces_about {
                     menu.insertItem_atIndex(&item, 0);
                     custom_about = true;
-                } else if insert_after_anchor(&menu, d.meta.after.as_deref(), &item, &placed, &mut chained) {
-                    // Inserted after its anchor; the helper kept the chain in order.
+                } else if insert_at_anchor(&menu, d, &item, &placed, &mut chained) {
+                    // Inserted after or before its anchor; the helper kept the chain in order.
                 } else if *location == Location::App {
                     // App items follow the app menu's About item (custom or standard), where
                     // AppKit apps list Check for Updates… and Settings…; an app menu without
@@ -298,17 +304,36 @@ unsafe fn build_item(
                 targets.push(target);
                 item
             }
+            EntryKind::Responder(action) => {
+                // A nil target: AppKit sends the action to the first responder, and enables the item
+                // while a responder answers it. One disabled has no action to send.
+                let effective_enabled = ancestors_enabled && d.meta.enabled;
+                let selector = std::ffi::CString::new(action.as_str()).ok().filter(|_| effective_enabled).map(|a| Sel::register(&a));
+                let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+                    mtm.alloc(),
+                    &NSString::from_str(&d.meta.title),
+                    selector,
+                    &NSString::from_str(""),
+                );
+                item.setEnabled(effective_enabled);
+                item.setState(if d.meta.checked { 1 } else { 0 });
+                item.setAlternate(d.meta.alternate);
+                super::set_key_equivalent(&item, d.meta.equivalent.as_ref());
+                item
+            }
             EntryKind::Submenu(children) => {
                 let effective_enabled = ancestors_enabled && d.meta.enabled;
                 let title = NSString::from_str(&d.meta.title);
                 let submenu = NSMenu::new(mtm);
                 submenu.setTitle(&title);
-                submenu.setAutoenablesItems(false);
+                // A responder item is enabled as AppKit validates it, through the responder chain;
+                // Rune's own items answer AppKit's validation with their own state.
+                submenu.setAutoenablesItems(children.iter().any(|c| matches!(c.kind, EntryKind::Responder(_))));
                 let mut placed: Vec<(&str, Retained<NSMenuItem>)> = Vec::new();
                 let mut chained: Vec<(&str, Retained<NSMenuItem>)> = Vec::new();
                 for child in children {
                     let ns_child = build_item(mtm, child, effective_enabled, sink, targets);
-                    if !insert_after_anchor(&submenu, child.meta.after.as_deref(), &ns_child, &placed, &mut chained) {
+                    if !insert_at_anchor(&submenu, child, &ns_child, &placed, &mut chained) {
                         submenu.addItem(&ns_child);
                     }
                     if !matches!(child.kind, EntryKind::Separator) {
@@ -344,16 +369,23 @@ pub(crate) unsafe fn clear_item_targets(item: &NSMenuItem) {
     }
 }
 
-/// Inserts `item` directly after its `after` anchor when this menu already holds that anchor,
-/// remembering it as the last item placed after that anchor so a chain keeps the order given.
-fn insert_after_anchor<'a>(
+/// Inserts `item` at the anchor `d` names, when this menu already holds it: right before its
+/// `before` anchor, which keeps a chain of items before one anchor in the order given, or right
+/// after its `after` anchor, remembering it as the last item placed after that anchor so a chain
+/// keeps the order given there too.
+fn insert_at_anchor<'a>(
     menu: &NSMenu,
-    after: Option<&'a str>,
+    d: &'a Description,
     item: &Retained<NSMenuItem>,
     placed: &[(&'a str, Retained<NSMenuItem>)],
     chained: &mut Vec<(&'a str, Retained<NSMenuItem>)>,
 ) -> bool {
-    let Some((anchor, index)) = after.and_then(|anchor| anchor_index(menu, anchor, placed, &chained[..]).map(|index| (anchor, index))) else {
+    if let Some(before) = d.meta.before.as_deref() {
+        let Some(index) = item_index(menu, before, placed) else { return false };
+        menu.insertItem_atIndex(item, index);
+        return true;
+    }
+    let Some((anchor, index)) = d.meta.after.as_deref().and_then(|anchor| anchor_index(menu, anchor, placed, &chained[..]).map(|index| (anchor, index))) else {
         return false;
     };
     menu.insertItem_atIndex(item, index + 1);
@@ -366,8 +398,14 @@ fn insert_after_anchor<'a>(
 /// this app's item with that id, else a native item with that AppKit action.
 fn anchor_index(menu: &NSMenu, anchor: &str, placed: &[(&str, Retained<NSMenuItem>)], chained: &[(&str, Retained<NSMenuItem>)]) -> Option<isize> {
     let index_of = |item: &NSMenuItem| Some(menu.indexOfItem(item)).filter(|&i| i >= 0);
-    let find = |list: &[(&str, Retained<NSMenuItem>)]| list.iter().filter(|(a, _)| *a == anchor).find_map(|(_, item)| index_of(item));
-    find(chained).or_else(|| find(placed)).or_else(|| {
+    chained.iter().filter(|(a, _)| *a == anchor).find_map(|(_, item)| index_of(item)).or_else(|| item_index(menu, anchor, placed))
+}
+
+/// Where `anchor` itself is in `menu`: this app's item with that id, else a native item with that
+/// AppKit action.
+fn item_index(menu: &NSMenu, anchor: &str, placed: &[(&str, Retained<NSMenuItem>)]) -> Option<isize> {
+    let index_of = |item: &NSMenuItem| Some(menu.indexOfItem(item)).filter(|&i| i >= 0);
+    placed.iter().filter(|(a, _)| *a == anchor).find_map(|(_, item)| index_of(item)).or_else(|| {
         (0..menu.numberOfItems()).find(|&i| menu.itemAtIndex(i).and_then(|item| item.action()).is_some_and(|a| a.name().to_str() == Ok(anchor)))
     })
 }
@@ -376,6 +414,34 @@ impl Drop for Native {
         self.clear();
         OWNED.with(|owned| owned.set(false));
     }
+}
+
+/// The standard items' actions `descriptions` stand in for (`MenuItem::instead_of`), submenus'
+/// items' among them.
+fn instead_of(descriptions: &[Description]) -> Vec<String> {
+    let mut out = Vec::new();
+    for d in descriptions {
+        out.extend(d.meta.instead_of.clone());
+        if let EntryKind::Submenu(children) = &d.kind { out.extend(instead_of(children)); }
+    }
+    out
+}
+
+/// Each responder item's action in `descriptions` (`MenuItem::responder`) with the key a Rune
+/// window's view gets for it: its `view_key`, else its key equivalent. One with neither isn't
+/// listed.
+fn responder_keys(descriptions: &[Description]) -> Vec<(String, crate::Shortcut)> {
+    let mut out = Vec::new();
+    for d in descriptions {
+        match &d.kind {
+            EntryKind::Responder(action) if d.meta.location != Location::Dock => {
+                if let Some(key) = d.meta.view_key.clone().or_else(|| d.meta.equivalent.clone()) { out.push((action.clone(), key)); }
+            }
+            EntryKind::Submenu(children) => out.extend(responder_keys(children)),
+            _ => {}
+        }
+    }
+    out
 }
 
 fn collect_repeats(item: &Retained<NSMenuItem>, out: &mut Vec<super::repeat_macos::Item>) {

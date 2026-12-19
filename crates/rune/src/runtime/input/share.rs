@@ -13,6 +13,10 @@ impl RuntimeCore {
         });
     }
 
+    pub(crate) fn pending_share(&self) -> Option<&crate::Share> {
+        self.host.sharing.pending()
+    }
+
     #[inline]
     pub(crate) fn share_requested(&self) -> bool {
         self.host.sharing.is_requested()

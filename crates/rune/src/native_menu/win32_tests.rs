@@ -173,6 +173,29 @@ fn plan_groups_orders_anchors_and_propagates_disabled_submenus() {
 }
 
 #[test]
+fn items_before_an_anchor_keep_their_order_and_responder_items_are_the_macs_alone() {
+    let _guard = crate::labels::test_lock();
+    crate::set_labels(|_| None);
+    let items = vec![
+        MenuItem::new("Minimize", |_, _| {}).id("min").menu("Window"),
+        MenuItem::new("Bring All to Front", |_, _| {}).id("front").menu("Window"),
+        MenuItem::new("Downloads", |_, _| {}).id("downloads").menu("Window").before("front"),
+        MenuItem::new("Extensions", |_, _| {}).id("extensions").menu("Window").before("front"),
+        MenuItem::new("Unknown Anchor", |_, _| {}).id("unknown").menu("Window").before("arrangeInFront:"),
+        MenuItem::responder("Paste and Match Style", "pasteAsPlainText:").menu("Window").after("min"),
+    ];
+    let descriptions = split_items(items);
+    let plan = plan_menu_bar(&descriptions, str::to_owned);
+    let window = &plan.tops[0];
+    let ids: Vec<_> = window.entries.iter().map(|e| match e {
+        EntryPlan::Action { command_id, .. } => plan.commands.lookup(*command_id).unwrap_or_default().to_owned(),
+        other => panic!("{other:?}"),
+    }).collect();
+    // Before Bring All to Front, in the order given; an anchor the menu lacks puts it at the end.
+    assert_eq!(ids, ["min", "downloads", "extensions", "front", "unknown"]);
+}
+
+#[test]
 fn accelerator_matching_respects_keys_first_enabled_and_layouts() {
     let items = vec![
         MenuItem::new("Sidebar", |_, _| {})

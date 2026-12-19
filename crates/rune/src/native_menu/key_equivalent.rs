@@ -24,8 +24,15 @@ impl KeyEquivalent {
     /// Shift stays in the mask with the unshifted character: "cmd+shift+z" is "z" with ⇧⌘
     /// and "cmd+shift+=" is "=" with ⇧⌘ (shown ⇧⌘=), as the accelerator names them. AppKit
     /// matches either on any layout, where the shifted symbol ("+") would depend on the layout.
+    /// A chord typing a character of its own ([`Shortcut::typing`]) is that character, lowercased.
     pub(crate) fn new(shortcut: &Shortcut) -> Self {
         use PhysicalKeyCode::*;
+        let mods = shortcut.modifiers();
+        let mask = [(mods.ctrl, CONTROL), (mods.alt, OPTION), (mods.shift, SHIFT), (mods.logo, COMMAND)]
+            .into_iter().filter(|(on, _)| *on).fold(0, |mask, (_, bit)| mask | bit);
+        if let Some(c) = shortcut.typed() {
+            return Self { key: c.to_lowercase().collect(), mask };
+        }
         let scalar = match shortcut.physical_key() {
             Escape => 0x1b, Enter => 0x0d, Tab => 9, Backspace => 8, Space => 32,
             ArrowUp => 0xf700, ArrowDown => 0xf701, ArrowLeft => 0xf702, ArrowRight => 0xf703,
@@ -37,9 +44,6 @@ impl KeyEquivalent {
         // A letter, digit or symbol: its menu keycap ("B", "="), lowercased.
         let key = char::from_u32(scalar).filter(|_| scalar != 0).map_or_else(
             || shortcut.menu_keycaps().pop().unwrap_or_default().to_lowercase(), String::from);
-        let mods = shortcut.modifiers();
-        let mask = [(mods.ctrl, CONTROL), (mods.alt, OPTION), (mods.shift, SHIFT), (mods.logo, COMMAND)]
-            .into_iter().filter(|(on, _)| *on).fold(0, |mask, (_, bit)| mask | bit);
         Self { key, mask }
     }
 }

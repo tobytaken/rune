@@ -33,10 +33,39 @@ impl Shortcut {
         if mods.alt { bits |= ALT; }
         if mods.shift { bits |= SHIFT; }
         if mods.logo || (cfg!(any(target_os = "macos", target_os = "ios")) && mods.cmd) { bits |= SUPER; }
-        Ok(Self { key, mods: bits })
+        Ok(Self { key, mods: bits, typed: None })
     }
 
     pub fn physical_key(&self) -> PhysicalKeyCode { self.key }
+
+    /// This chord as a menu item's key equivalent that names `c`, the character the key types,
+    /// in place of the key's own: AppKit shows the item with `c` and matches it by the character
+    /// a key press types, as `"super+equal"` typing `'+'` is a View menu's Zoom In ⌘+ rather than
+    /// ⌘= (pressed as ⇧⌘= on a US layout). Give the chord the modifiers the menu shows: Shift
+    /// that types `c` stays out of them. A global shortcut, a Windows accelerator, `keycaps` and
+    /// `Display` keep the physical key.
+    ///
+    /// ```
+    /// use rune::Shortcut;
+    ///
+    /// let zoom_in = "super+equal".parse::<Shortcut>().unwrap().typing('+');
+    /// assert_eq!(zoom_in.typed(), Some('+'));
+    /// assert_eq!(zoom_in.to_string(), "super+equal");
+    /// ```
+    pub fn typing(mut self, c: char) -> Self {
+        self.typed = Some(c);
+        self
+    }
+
+    /// The Mac's virtual key code of this chord's key (Carbon's `kVK_*`, by its place on a US
+    /// layout), for a key event Rune makes.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn mac_key_code(&self) -> Option<u16> {
+        super::macos::keycode(self.key_name()).and_then(|code| u16::try_from(code).ok())
+    }
+
+    /// The character a menu names this chord's key by ([`Shortcut::typing`]), if it was given one.
+    pub fn typed(&self) -> Option<char> { self.typed }
 
     /// Refuses a chord that would take its key from typing everywhere: no ⌘, ⌃ or ⌥ (Ctrl,
     /// Alt or Super elsewhere) on a key other than F1–F24 or Print Screen. Shift alone isn't
@@ -102,6 +131,10 @@ impl Shortcut {
     /// which follows the key's position.
     pub fn menu_keycaps(&self) -> Vec<String> {
         let mut labels = modifier_keycaps(self.modifiers());
+        if let Some(c) = self.typed {
+            labels.push(crate::input::key_table::capital_keycap(&c.to_string()));
+            return labels;
+        }
         let name = self.key_name();
         labels.push(crate::input::key_table::shortcut_named_label(name)
             .unwrap_or_else(|| crate::input::key_table::capital_keycap(us_label(name))));

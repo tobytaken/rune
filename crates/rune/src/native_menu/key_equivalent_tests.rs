@@ -24,6 +24,21 @@ fn equivalents_are_the_characters_the_accelerators_name() {
 }
 
 #[test]
+fn a_chord_typing_a_character_of_its_own_is_that_character() {
+    let typed = |accelerator: &str, c: char| {
+        let e = KeyEquivalent::new(&accelerator.parse::<Shortcut>().unwrap().typing(c));
+        (e.key, e.mask)
+    };
+    // A View menu's Zoom In: ⌘+, pressed as ⇧⌘= on a US layout, never ⌘=.
+    assert_eq!(typed("cmd+equal", '+'), eq("+", COMMAND));
+    assert_eq!(typed("cmd+shift+k", 'K'), eq("k", SHIFT | COMMAND), "lowercase, its Shift in the mask");
+    let plus = "cmd+equal".parse::<Shortcut>().unwrap().typing('+');
+    assert_ne!(plus, "cmd+equal".parse::<Shortcut>().unwrap(), "another key equivalent");
+    assert_eq!(plus.to_string(), "super+equal", "the physical key stays");
+    assert_eq!(plus.physical_key(), crate::PhysicalKeyCode::Equal);
+}
+
+#[test]
 fn named_keys_use_appkit_characters() {
     assert_eq!(equivalent("alt+cmd+left"), eq("\u{f702}", OPTION | COMMAND));
     assert_eq!(equivalent("cmd+up"), eq("\u{f700}", COMMAND));
@@ -63,6 +78,8 @@ fn menu_keycaps_show_the_accelerator() {
     assert_eq!(caps("cmd+shift+z").last().unwrap(), "Z");
     assert_eq!(caps("ctrl+f5").last().unwrap(), "F5");
     assert_eq!(caps("ctrl+left").last().unwrap(), "←");
+    let plus = "cmd+equal".parse::<Shortcut>().unwrap().typing('+');
+    assert_eq!(plus.menu_keycaps(), [if mac { "⌘" } else { "Super" }, "+"], "the character it types");
 }
 
 #[test]

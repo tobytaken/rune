@@ -17,6 +17,19 @@ thread_local! {
     static PENDING: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
     /// The app menu's standard About item hidden while a `MenuItem::about` replaces it.
     static HIDDEN_ABOUT: RefCell<Option<Retained<NSMenuItem>>> = const { RefCell::new(None) };
+    /// The actions of the standard items an app's items stand in for (`MenuItem::instead_of`).
+    static STOOD_IN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The actions of the standard items the app's items now stand in for: the next `sync_standard`
+/// takes those out of the menu bar, and brings back the others.
+pub(crate) fn set_stood_in(actions: Vec<String>) {
+    STOOD_IN.with(|slot| *slot.borrow_mut() = actions);
+}
+
+/// Whether an item of the app's stands in for the standard item sending `action`.
+fn stood_in(action: Option<&str>) -> bool {
+    action.is_some_and(|action| STOOD_IN.with(|slot| slot.borrow().iter().any(|a| a == action)))
 }
 
 /// Preserve any existing menu, including an app-supplied empty menu. AppKit owns
@@ -360,6 +373,7 @@ fn sync_about(app: &NSApplication) {
 /// ⌘W, custom ⌘Q) wins whichever was added first.
 pub(crate) fn sync_standard(app: &NSApplication) {
     sync_about(app);
+    sync_help(app);
     if let Some(edit) = app.mainMenu().and_then(|root| (0..root.numberOfItems()).filter_map(|i| root.itemAtIndex(i)).find(|i| name(i) == "Edit")).and_then(|i| i.submenu()) {
         system_edit_last(&edit);
     }
@@ -372,6 +386,24 @@ pub(crate) fn sync_standard(app: &NSApplication) {
         }
     }
     set_standard_keys(app, |equivalent| !claimed.contains(equivalent));
+}
+
+/// AppKit's Help menu: a top-level menu named "Help", once the menu bar has one, as
+/// `add_standard` names AppKit's Window menu. macOS puts its search field at the top of it, and
+/// finds the app's menu items from it. One taken out of the menu bar stops being it.
+fn sync_help(app: &NSApplication) {
+    let root = app.mainMenu();
+    let help = root.as_ref().and_then(|root| {
+        (0..root.numberOfItems()).filter_map(|i| root.itemAtIndex(i)).find(|i| name(i) == "Help").and_then(|i| i.submenu())
+    });
+    let current = app.helpMenu();
+    let same = |a: &NSMenu, b: &NSMenu| std::ptr::eq(a, b);
+    match (help, current) {
+        (Some(help), current) if current.as_deref().is_none_or(|c| !same(c, &help)) => app.setHelpMenu(Some(&help)),
+        // A Help menu no longer in the menu bar, Rune's or the app's own, lets go of AppKit's.
+        (None, Some(current)) if root.as_ref().is_none_or(|root| root.indexOfItemWithSubmenu(Some(&current)) < 0) => app.setHelpMenu(None),
+        _ => {}
+    }
 }
 
 fn set_standard_keys(app: &NSApplication, keep: impl Fn(&Equivalent) -> bool) {
@@ -387,7 +419,11 @@ fn set_standard_keys(app: &NSApplication, keep: impl Fn(&Equivalent) -> bool) {
                 entry.target().is_some(),
                 action_name,
             ) else { continue };
-            entry.setKeyEquivalent(&NSString::from_str(if keep(&equivalent) { &equivalent.key } else { "" }));
+            // A standard item an app's item stands in for leaves the menu, and its key with it, as
+            // AppKit may still match a hidden item's.
+            let gone = entry.tag() == STANDARD && stood_in(action_name);
+            if entry.isHidden() != gone { entry.setHidden(gone); }
+            entry.setKeyEquivalent(&NSString::from_str(if keep(&equivalent) && !gone { &equivalent.key } else { "" }));
         }
     }
 }

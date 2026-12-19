@@ -27,6 +27,9 @@ const PRIMARY_NAME: u8 = 16;
 pub struct Shortcut {
     pub(super) mods: u8,
     pub(super) key: super::PhysicalKeyCode,
+    /// The character a menu shows and matches the key by in place of the key's own
+    /// ([`Shortcut::typing`]).
+    pub(super) typed: Option<char>,
 }
 
 impl FromStr for Shortcut {
@@ -73,7 +76,7 @@ impl Shortcut {
                 key = Some(super::keys::named(name).ok_or_else(invalid)?);
             }
         }
-        Ok(Self { mods, key: key.ok_or_else(invalid)? })
+        Ok(Self { mods, key: key.ok_or_else(invalid)?, typed: None })
     }
 }
 

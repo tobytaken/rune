@@ -274,14 +274,22 @@ fn top_rank(name: &str) -> u8 {
     }
 }
 
-/// Orders entries within a single menu according to `MenuItem::after`, matching macOS's
-/// `anchor_index` semantics: items naming the same anchor chain in the order given, and an anchor
-/// not present in this menu appends at the end.
+/// Orders entries within a single menu according to `MenuItem::after` and `MenuItem::before`,
+/// matching macOS's `anchor_index` semantics: items naming the same anchor chain in the order
+/// given, and an anchor not present in this menu appends at the end.
 fn order_entries<'a>(entries: &'a [&'a Description]) -> Vec<&'a Description> {
     let mut ordered: Vec<&'a Description> = Vec::with_capacity(entries.len());
     // Tracks the last item placed after each anchor so chained items keep their order.
     let mut chained: Vec<(&'a str, *const Description)> = Vec::new();
     for &entry in entries {
+        // Right before a `before` anchor already ordered; a chain of them keeps the order given.
+        let before = entry.meta.before.as_deref().and_then(|anchor| {
+            ordered.iter().position(|d| !matches!(d.kind, EntryKind::Separator) && d.meta.id == anchor)
+        });
+        if let Some(index) = before {
+            ordered.insert(index, entry);
+            continue;
+        }
         let insert_at = entry.meta.after.as_deref().and_then(|anchor| {
             let pos = chained
                 .iter()
@@ -316,6 +324,8 @@ fn plan_entries(
     for d in ordered {
         match &d.kind {
             EntryKind::Separator => out.push(EntryPlan::Separator),
+            // AppKit's first responder is the Mac's: Windows lists nothing for it.
+            EntryKind::Responder(_) => {}
             EntryKind::Action => {
                 let effective_enabled = ancestors_enabled && d.meta.enabled;
                 let Some(command_id) = commands.alloc(d.meta.id.clone(), effective_enabled) else {

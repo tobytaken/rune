@@ -339,12 +339,21 @@ fn top_rank(name: &str) -> u8 {
     }
 }
 
-/// Orders entries within a single menu according to `MenuItem::after`, matching macOS and Win32:
-/// items naming the same anchor chain in the order given, and an unknown anchor appends at the end.
+/// Orders entries within a single menu according to `MenuItem::after` and `MenuItem::before`,
+/// matching macOS and Win32: items naming the same anchor chain in the order given, and an unknown
+/// anchor appends at the end.
 fn order_entries<'a>(entries: &'a [&'a Description]) -> Vec<&'a Description> {
     let mut ordered: Vec<&'a Description> = Vec::with_capacity(entries.len());
     let mut chained: Vec<(&'a str, *const Description)> = Vec::new();
     for &entry in entries {
+        // Right before a `before` anchor already ordered; a chain of them keeps the order given.
+        let before = entry.meta.before.as_deref().and_then(|anchor| {
+            ordered.iter().position(|d| !matches!(d.kind, EntryKind::Separator) && d.meta.id == anchor)
+        });
+        if let Some(index) = before {
+            ordered.insert(index, entry);
+            continue;
+        }
         let insert_at = entry.meta.after.as_deref().and_then(|anchor| {
             let pos = chained
                 .iter()
@@ -405,6 +414,8 @@ fn plan_sections(
                     sections.push(std::mem::take(&mut current));
                 }
             }
+            // A macOS responder item: UIKit's own edit menu has these.
+            EntryKind::Responder(_) => {}
             EntryKind::Action => {
                 if let Some(cmd) = plan_command(d, ancestors_enabled, commands) {
                     current.push(cmd);

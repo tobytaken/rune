@@ -234,6 +234,9 @@ impl<S: 'static> Runtime<S> {
         core pub(crate) fn file_dialog_json(&self) -> Option<serde_json::Value>;
         /// Answers the pending system share sheet request in headless runs and tests.
         core_mut pub fn resolve_share(&mut self, result: crate::ShareResult) -> Result<(), crate::ShareError>;
+        /// The share sheet asked for ([`Tx::share`](crate::Tx::share)) and not yet answered, as a
+        /// headless run or a test sees it before [`Runtime::resolve_share`] answers it.
+        core pub fn pending_share(&self) -> Option<&crate::Share>;
         driver pub(crate) fn cancel_shares(&mut self);
         #[cfg(test)]
         core pub(crate) fn share_json(&self) -> Option<serde_json::Value>;

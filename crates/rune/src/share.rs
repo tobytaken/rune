@@ -67,6 +67,26 @@ impl Share {
         self
     }
 
+    /// Its title, as given ([`Share::title`]): what a headless run or a test reads of a share.
+    pub fn shared_title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// Its text, as given ([`Share::text`]).
+    pub fn shared_text(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
+
+    /// Its URL, as given ([`Share::url`]).
+    pub fn shared_url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+
+    /// Its files, as given ([`Share::file`]).
+    pub fn shared_files(&self) -> &[PathBuf] {
+        &self.files
+    }
+
     /// Returns `true` when no non-empty text, non-empty URL or file path is attached.
     pub fn is_empty(&self) -> bool {
         self.text.as_deref().is_none_or(str::is_empty)
@@ -304,6 +324,14 @@ impl Sharing {
         );
         if native_overlay {
             self.refuse("overlays cannot show a share sheet", on_answer);
+        }
+    }
+
+    /// The share asked for or on screen, not yet answered.
+    pub(crate) fn pending(&self) -> Option<&Share> {
+        match &self.state {
+            State::Requested(p) | State::Showing(p) => Some(&p.share),
+            State::Idle => None,
         }
     }
 

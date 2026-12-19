@@ -78,11 +78,16 @@ fn a_share_waits_open_until_answered_and_its_callback_runs_on_a_later_frame() {
     press(&mut rt);
     assert_eq!(rt.share_json().unwrap()["url"], "https://example.com/notes/42");
     assert_eq!(rt.share_json().unwrap()["title"], "Notes");
+    // What a headless run or an app's test reads of it.
+    let pending = rt.pending_share().expect("the share waits");
+    assert_eq!((pending.shared_url(), pending.shared_title()), (Some("https://example.com/notes/42"), Some("Notes")));
+    assert_eq!((pending.shared_text(), pending.shared_files()), (None, &[][..]));
     rt.frame(2.0 / 60.0);
     assert!(rt.state.heard.is_empty(), "it stays open across frames");
 
     rt.resolve_share(Ok(Some("com.apple.UIKit.activity.Mail".into()))).unwrap();
     assert!(rt.share_json().is_none());
+    assert!(rt.pending_share().is_none(), "answered");
     assert!(rt.keys_queued(), "hidden window still delivers queued share answer");
     rt.frame(3.0 / 60.0);
     assert_eq!(rt.state.heard, [Ok(Some("com.apple.UIKit.activity.Mail".into()))]);

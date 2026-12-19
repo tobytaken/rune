@@ -103,7 +103,10 @@ pub(super) fn defer_event(event: &NSEvent, run: Arc<dyn Fn() + Send + Sync>) -> 
 }
 
 /// After each window creation: winit registers its view class with the first window.
-pub(crate) fn adopt() { hook_view_class(); }
+pub(crate) fn adopt() {
+    hook_view_class();
+    super::responder_macos::adopt();
+}
 
 fn hook_view_class() {
     if !INSTALLED.with(Cell::get) || HOOKED.with(Cell::get) { return; }
@@ -159,7 +162,7 @@ unsafe fn perform(view: &NSView, item: &Standard) {
 /// NSTextView: the input method commits it, so the text lands in the field first; one that
 /// doesn't is dropped. Then the key reaches Rune instead of the input method, which would
 /// otherwise swallow it as part of the composition.
-unsafe fn commit_composition(view: &NSView) {
+pub(super) unsafe fn commit_composition(view: &NSView) {
     // SAFETY: main thread; the view is a live WinitView, which implements NSTextInputClient.
     unsafe {
         let marked: bool = msg_send![view, hasMarkedText];
@@ -173,7 +176,7 @@ unsafe fn commit_composition(view: &NSView) {
     }
 }
 
-fn key_down(event: &NSEvent) -> KeyDown {
+pub(super) fn key_down(event: &NSEvent) -> KeyDown {
     let flags = event.modifierFlags();
     KeyDown {
         chars: event.charactersIgnoringModifiers().map(|s| s.to_string()).unwrap_or_default(),

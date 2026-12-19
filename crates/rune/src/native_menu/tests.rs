@@ -73,6 +73,33 @@ fn validation_is_atomic_and_ambiguous_titles_require_ids() {
 }
 
 #[test]
+fn an_item_goes_before_or_after_one_anchor_and_a_responder_item_has_no_action_of_the_apps() {
+    let invalid = |items: Vec<MenuItem<()>>| {
+        let mut actions = Vec::new();
+        let descriptions: Vec<_> = items.into_iter().map(|i| i.split(&mut actions)).collect();
+        validate(&descriptions).err()
+    };
+    let both = MenuItem::<()>::new("Both", |_, _| {}).after("paste:").before("selectAll:");
+    assert!(matches!(invalid(vec![both]), Some(MenuError::Invalid(_))), "after or before, not both");
+    assert!(matches!(invalid(vec![MenuItem::about("About", |_, _| {}).before("x")]), Some(MenuError::Invalid(_))));
+    assert!(matches!(invalid(vec![MenuItem::responder("Nothing", " ")]), Some(MenuError::Invalid(_))));
+    let paste = MenuItem::<()>::responder("Paste and Match Style", "pasteAsPlainText:").menu("Edit");
+    assert_eq!(invalid(vec![paste.clone(), MenuItem::new("Open", |_, _| {}).before("pasteAsPlainText:")]), None);
+    assert!(matches!(invalid(vec![paste.clone(), paste.clone()]), Some(MenuError::Invalid(_))), "ids stay unique");
+
+    // Headless, the app's own items fire; a responder item is AppKit's to send, and isn't found.
+    let app = app()
+        .menu_item(MenuItem::responder("Delete", "delete:").menu("Edit"))
+        .menu_item(item("open").menu("Edit").before("delete:"));
+    let _guard = MenuGuard::attach(&app.shared, true);
+    fire(&app.shared, "open").unwrap();
+    assert_eq!(fire(&app.shared, "Delete"), Err(MenuError::UnknownItem("Delete".into())));
+    let mut state = Vec::new();
+    drain(&app, &mut state);
+    assert_eq!(state, [1], "the app's item fired once, the responder item's index never taken");
+}
+
+#[test]
 fn separators_need_no_ids_and_never_fire() {
     let file = |title: &str| MenuItem::new(title, |s: &mut Vec<u32>, _| s.push(3)).menu("File");
     let app = app()

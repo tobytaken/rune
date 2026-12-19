@@ -33,10 +33,14 @@ mod key_equivalent;
 mod key_equivalent_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod macos_placement_tests;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod standard;
 #[cfg(target_os = "macos")]
 mod standard_macos;
+#[cfg(target_os = "macos")]
+mod responder_macos;
 #[cfg(target_os = "macos")]
 mod repeat_macos;
 #[cfg(any(test, target_os = "windows"))]
@@ -76,7 +80,14 @@ struct ItemMeta {
     title: String,
     location: Location,
     after: Option<String>,
+    before: Option<String>,
     equivalent: Option<Shortcut>,
+    /// The key a Rune window's view gets for a responder item ([`MenuItem::view_key`]).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    view_key: Option<Shortcut>,
+    /// The standard item's action this item stands in for ([`MenuItem::instead_of`]).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    instead_of: Option<String>,
     #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
     access_key: Option<char>,
     #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
@@ -95,7 +106,10 @@ impl ItemMeta {
             title,
             location: Location::App,
             after: None,
+            before: None,
             equivalent: None,
+            view_key: None,
+            instead_of: None,
             access_key: None,
             menu_access_key: None,
             keys_first: false,
@@ -112,6 +126,8 @@ enum EntryKind {
     Action,
     Separator,
     Submenu(Vec<Description>),
+    /// Sends this AppKit action to the first responder ([`MenuItem::responder`]).
+    Responder(String),
 }
 
 #[derive(Clone)]
@@ -148,6 +164,7 @@ enum ItemKind<S> {
     Action(MenuAction<S>),
     Separator,
     Submenu(Vec<MenuItem<S>>),
+    Responder(String),
 }
 
 impl<S> Clone for ItemKind<S> {
@@ -156,6 +173,7 @@ impl<S> Clone for ItemKind<S> {
             Self::Action(action) => Self::Action(action.clone()),
             Self::Separator => Self::Separator,
             Self::Submenu(children) => Self::Submenu(children.clone()),
+            Self::Responder(action) => Self::Responder(action.clone()),
         }
     }
 }
@@ -256,6 +274,30 @@ impl<S> MenuItem<S> {
         item.meta.replaces_about = true;
         item
     }
+    /// macOS: an item that sends AppKit's own `action` to the first responder, as the standard
+    /// Edit items ([`App::standard_menus`](crate::App::standard_menus)) send `copy:`:
+    /// `"pasteAsPlainText:"` (Paste and Match Style), `"delete:"`, `"uppercaseWord:"`,
+    /// `"startSpeaking:"`, `"showWritingTools:"`. AppKit enables it while a responder in the key
+    /// window answers the action: an AppKit text view or panel in the process, or a Rune window's
+    /// view for an item with a [`MenuItem::view_key`] or a key equivalent, which it answers by
+    /// handing Rune that key, as it does a standard item's. Placed with `menu`, `after` and
+    /// `before` like any item, with its title as id. It has no action of Rune's: headless runs
+    /// and other platforms don't list it, and it can't be fired by its id.
+    ///
+    /// ```no_run
+    /// # use rune::{App, AppSpec, MenuItem, el};
+    /// let paste_plain = "alt+shift+super+v".parse().unwrap();
+    /// let app = App::new(AppSpec::new("Demo", (400.0, 300.0), || (), |_, _| el()))
+    ///     .standard_menus()
+    ///     .menu_item(MenuItem::responder("Paste and Match Style", "pasteAsPlainText:")
+    ///         .key_equivalent(paste_plain)
+    ///         .view_key("super+v".parse().unwrap())
+    ///         .menu("Edit")
+    ///         .after("paste:"));
+    /// ```
+    pub fn responder(title: impl Into<String>, action: impl Into<String>) -> Self {
+        Self { meta: ItemMeta::new(title.into()), kind: ItemKind::Responder(action.into()) }
+    }
     /// A separator line, placed with `menu` or `dock` like an item. It has no id or title,
     /// can't be fired, and needs no unique id.
     pub fn separator() -> Self {
@@ -272,7 +314,25 @@ impl<S> MenuItem<S> {
     /// items name the item they follow. Items after the same anchor keep the order given. A
     /// menu without the anchor takes the item at its end, as without one.
     pub fn after(mut self, anchor: impl Into<String>) -> Self { self.meta.after = Some(anchor.into()); self }
+    /// Place this item right before `anchor` in its menu, found as [`MenuItem::after`] finds
+    /// one: another of this app's items by id, or a native item by its AppKit action
+    /// (`"arrangeInFront:"` puts it before the Window menu's Bring All to Front, after the Mac's
+    /// own items and AppKit's ⌥ alternates among them). Items before the same anchor keep the
+    /// order given. An item takes `after` or `before`, not both. A menu without the anchor takes
+    /// the item at its end, as without one.
+    pub fn before(mut self, anchor: impl Into<String>) -> Self { self.meta.before = Some(anchor.into()); self }
     pub fn key_equivalent(mut self, shortcut: Shortcut) -> Self { self.meta.equivalent = Some(shortcut); self }
+    /// macOS: the key a Rune window's view gets for this [`MenuItem::responder`] item, picked or
+    /// pressed there, in place of its key equivalent: Paste and Match Style hands a field ⌘V,
+    /// and Delete, with no key equivalent, the forward Delete key. Without either, a Rune
+    /// window's view doesn't answer the item's action, and AppKit disables the item over it.
+    pub fn view_key(mut self, shortcut: Shortcut) -> Self { self.meta.view_key = Some(shortcut); self }
+    /// macOS: while this item is in the menu bar, the standard item that sends `action`
+    /// ([`App::standard_menus`](crate::App::standard_menus)'s `"performClose:"`,
+    /// `"performMiniaturize:"`, `"undo:"`…) leaves it, as a File menu's Close Tab ⌘W stands in
+    /// for Window › Close ⌘W. The standard item comes back once no item stands in for it.
+    /// Elsewhere it changes nothing.
+    pub fn instead_of(mut self, action: impl Into<String>) -> Self { self.meta.instead_of = Some(action.into()); self }
     /// Explicit mnemonic access key for this item or submenu on Windows (for example `'s'` on
     /// `"Save & Close"` underlines `S` while keeping the literal `&`). Appends `(&X)` when the
     /// character does not appear in the title. Does not alter `title` or the default `id`. Control
@@ -315,6 +375,7 @@ impl<S> MenuItem<S> {
                 EntryKind::Action
             }
             ItemKind::Separator => EntryKind::Separator,
+            ItemKind::Responder(action) => EntryKind::Responder(action),
             ItemKind::Submenu(items) => {
                 let children = items.into_iter().map(|child| child.split(actions)).collect();
                 EntryKind::Submenu(children)
@@ -495,15 +556,21 @@ fn validate_entries<'a>(
             }
             if d.meta.replaces_about {
                 if d.meta.location != Location::App { return Err(MenuError::Invalid("about item must be in the app menu".into())); }
-                if d.meta.after.is_some() { return Err(MenuError::Invalid("about item cannot use after".into())); }
+                if d.meta.after.is_some() || d.meta.before.is_some() { return Err(MenuError::Invalid("about item cannot use after or before".into())); }
                 if d.meta.alternate { return Err(MenuError::Invalid("about item cannot be an alternate".into())); }
                 if *has_about { return Err(MenuError::Invalid("duplicate about item".into())); }
                 *has_about = true;
             }
         }
+        if d.meta.after.is_some() && d.meta.before.is_some() {
+            return Err(MenuError::Invalid("item cannot use both after and before".into()));
+        }
         match &d.kind {
             EntryKind::Separator => {}
-            EntryKind::Action => {
+            EntryKind::Responder(action) if action.trim().is_empty() || action.contains('\0') => {
+                return Err(MenuError::Invalid("empty responder action".into()));
+            }
+            EntryKind::Action | EntryKind::Responder(_) => {
                 if d.meta.id.trim().is_empty() || d.meta.title.trim().is_empty() {
                     return Err(MenuError::Invalid("empty id or title".into()));
                 }
@@ -570,7 +637,8 @@ fn walk_leaves<'a>(
 ) {
     for d in entries {
         match &d.kind {
-            EntryKind::Separator => {}
+            // A responder item has no action of the app's to look up or fire.
+            EntryKind::Separator | EntryKind::Responder(_) => {}
             EntryKind::Action => {
                 let index = *next_index;
                 *next_index += 1;
