@@ -32,17 +32,17 @@ mod key_equivalent;
 #[cfg(test)]
 mod key_equivalent_tests;
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod macos_placement_tests;
+#[cfg(test)]
+mod tests;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod standard;
 #[cfg(target_os = "macos")]
 mod standard_macos;
 #[cfg(target_os = "macos")]
-mod responder_macos;
-#[cfg(target_os = "macos")]
 mod repeat_macos;
+#[cfg(target_os = "macos")]
+mod responder_macos;
 #[cfg(any(test, target_os = "windows"))]
 pub(crate) mod win32;
 
@@ -280,9 +280,10 @@ impl<S> MenuItem<S> {
     /// `"startSpeaking:"`, `"showWritingTools:"`. AppKit enables it while a responder in the key
     /// window answers the action: an AppKit text view or panel in the process, or a Rune window's
     /// view for an item with a [`MenuItem::view_key`] or a key equivalent, which it answers by
-    /// handing Rune that key, as it does a standard item's. Placed with `menu`, `after` and
-    /// `before` like any item, with its title as id. It has no action of Rune's: headless runs
-    /// and other platforms don't list it, and it can't be fired by its id.
+    /// handing Rune that key, as it does a standard item's; one with neither key is enabled over
+    /// AppKit's own responders alone, never over a Rune window's view. Placed with `menu`,
+    /// `after` and `before` like any item, with its title as id. It has no action of Rune's:
+    /// headless runs and other platforms don't list it, and it can't be fired by its id.
     ///
     /// ```no_run
     /// # use rune::{App, AppSpec, MenuItem, el};
