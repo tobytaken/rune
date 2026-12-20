@@ -1,6 +1,6 @@
 //! Another process's accessibility element grafted under a keyed element
 //! (`rune::macos_accessibility_graft`), through AppKit itself, as VoiceOver asks: the keyed
-//! element's `accessibilityChildren` end with the graft, a hit test on it reaches the graft, the
+//! element's `accessibilityChildren` end with the graft, a hit test in it is its own, the
 //! window's focused element is the graft's while the keyed element has the focus, and the
 //! listener hears the keyed element as the graft's parent. A plain `NSAccessibilityElement`
 //! stands in for the other process's `NSAccessibilityRemoteUIElement`. Opens a native window, so
@@ -120,14 +120,14 @@ mod mac {
                     check(children(slot).last() == Some(&graft_ptr), "the slot's children end with the graft");
                     check(heard.borrow().first() == Some(&(SLOT.to_owned(), slot.addr())), "the listener heard the slot as the graft's parent");
                     check(macos_accessibility_graft::parent(SLOT).is_some_and(|p| Retained::as_ptr(&p).cast_mut() == slot), "parent() is the slot");
-                    // A hit test at the slot's middle, on Cocoa's screen, is the graft, which the
-                    // other process hit-tests on.
+                    // A hit test at the slot's middle, on Cocoa's screen, is the slot's own: answered
+                    // with another process's element, AppKit failed it in Kite.
                     // SAFETY: NSAccessibility on the main thread.
                     unsafe {
                         let frame: NSRect = msg_send![slot, accessibilityFrame];
                         let middle = NSPoint::new(frame.origin.x + frame.size.width / 2.0, frame.origin.y + frame.size.height / 2.0);
                         let hit: *mut AnyObject = msg_send![view, accessibilityHitTest: middle];
-                        check(hit == graft_ptr, "a hit test on the slot is the graft");
+                        check(hit == slot, "a hit test in the slot is the slot");
                     }
                     // Taken away, the slot has its own children again.
                     macos_accessibility_graft::set(SLOT, None);

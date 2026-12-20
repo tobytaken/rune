@@ -5,8 +5,9 @@
 // node of the part it shows. The node then answers for it:
 //
 // - its `accessibilityChildren` end with the graft;
-// - an `accessibilityHitTest:` that lands on the node is the graft, which the other process
-//   hit-tests on (a remote element asked here answers with nothing AppKit can send);
+// - a hit test in the node is the node's own: in Kite, AppKit failed a hit test answered with
+//   the graft or with the graft's answer (kAXErrorIllegalArgument), so the node, which reads as
+//   the content's place, answers;
 // - while the node has the focus, the focused element is the graft's.
 //
 // The other process sets the node's element as its own element's parent, so that assistive

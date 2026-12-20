@@ -2,12 +2,12 @@
 //! that shows another process's content in part of its window (a browser whose pages an engine
 //! process draws) grafts that content's element, an `NSAccessibilityRemoteUIElement` made from the
 //! other process's token, under the element of the part it shows, by its key ([`set`]). That
-//! element then answers for it, so VoiceOver walks into it, hit-tests it and follows its focus:
+//! element then answers for it, so VoiceOver walks into it and follows its focus:
 //!
 //! - its children end with the graft;
-//! - a hit test that lands on it asks the graft, and is the graft where the graft answers none,
-//!   which AppKit's accessibility carries into the other process;
-//! - while it has the focus, the focused element is the graft's.
+//! - while it has the focus, the focused element is the graft's;
+//! - a hit test in it is its own: answered with another process's element, AppKit failed the hit
+//!   test (`kAXErrorIllegalArgument`), so the element, which reads as the content's place, answers.
 //!
 //! The other process makes the element under the key its own element's parent, so assistive
 //! technology walks back out: the listener ([`set_parent_listener`]) hears which element that is,

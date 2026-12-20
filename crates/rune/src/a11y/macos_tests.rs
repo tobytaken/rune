@@ -168,23 +168,16 @@ const MACOS_GRAFT_RS: &str = include_str!("../../../../vendor/accesskit_macos/sr
 
 #[test]
 fn vendored_accesskit_macos_grafts_another_processs_element_and_patch_preserves_it() {
-    // A node's children end with its graft; its hit test and its focus ask the graft
+    // A node's children end with its graft; its focus asks the graft
     // (`rune::macos_accessibility_graft`).
     assert!(
         MACOS_NODE_RS.contains("crate::graft::under(author_id.as_deref(), this)")
             && MACOS_NODE_RS.contains("arrayByAddingObject: &*graft"),
         "vendor/accesskit_macos/src/node.rs must append a node's graft to its children"
     );
-    // AppKit's own hit test of a view stops at a grafted node, which answers with its graft.
     assert!(
-        MACOS_NODE_RS.contains("#[method(accessibilityHitTest:)]")
-            && MACOS_NODE_RS.contains("return Id::autorelease_return(graft);"),
-        "vendor/accesskit_macos/src/node.rs must answer a grafted node's own hit test with its graft"
-    );
-    assert!(
-        MACOS_ADAPTER_RS.contains("if let Some(graft) = crate::graft::under(author_id.as_deref(), parent) {")
-            && MACOS_ADAPTER_RS.contains("crate::graft::focused(&graft)"),
-        "vendor/accesskit_macos/src/adapter.rs must hand a grafted node's hit test and focus to its graft"
+        MACOS_ADAPTER_RS.contains("crate::graft::focused(&graft)"),
+        "vendor/accesskit_macos/src/adapter.rs must hand a grafted node's focus to its graft"
     );
     assert!(
         MACOS_GRAFT_RS.contains("pub unsafe fn set(") && MACOS_GRAFT_RS.contains("pub fn set_parent_listener("),
@@ -193,7 +186,7 @@ fn vendored_accesskit_macos_grafts_another_processs_element_and_patch_preserves_
     assert!(
         MACOS_PATCH.contains("+++ b/src/graft.rs")
             && MACOS_PATCH.contains("+        match crate::graft::under(author_id.as_deref(), this) {")
-            && MACOS_PATCH.contains("+        #[method(accessibilityHitTest:)]"),
+            && MACOS_PATCH.contains("+                    let focused = crate::graft::focused(&graft);"),
         "vendor/accesskit_macos.patch must carry the graft"
     );
 }
