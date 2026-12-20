@@ -149,8 +149,12 @@ mod mac {
                     // SAFETY: NSAccessibility on the main thread.
                     let focused: *mut AnyObject = unsafe { msg_send![view, accessibilityFocusedUIElement] };
                     let graft_ptr = Retained::as_ptr(&graft).cast_mut();
+                    // The graft's own focus, where it has one: AppKit's plain elements don't.
                     // SAFETY: the same.
-                    let graft_focus: *mut AnyObject = unsafe { msg_send![graft_ptr, accessibilityFocusedUIElement] };
+                    let graft_focus: *mut AnyObject = unsafe {
+                        let answers: bool = msg_send![graft_ptr, respondsToSelector: objc2::sel!(accessibilityFocusedUIElement)];
+                        if answers { msg_send![graft_ptr, accessibilityFocusedUIElement] } else { std::ptr::null_mut() }
+                    };
                     macos_accessibility_graft::set(SLOT, None);
                     macos_accessibility_graft::set_parent_listener(None);
                     if focused == graft_ptr || (!graft_focus.is_null() && focused == graft_focus) { String::new() } else { format!("focused {focused:?}, the graft {graft_ptr:?}") }
@@ -158,10 +162,15 @@ mod mac {
                 assert!(focused.is_empty(), "the focused element is the graft's: {focused}");
             });
             *out.lock().unwrap() = Some(run.is_ok());
+            // Said here: quitting may end the process before `app.run()` returns.
+            if run.is_err() {
+                eprintln!("accessibility_graft_macos failed");
+                std::process::exit(1);
+            }
+            println!("accessibility_graft_macos: ok");
             handle.quit();
         });
         app.run();
         assert_eq!(*result.lock().unwrap(), Some(true), "accessibility_graft_macos failed");
-        println!("accessibility_graft_macos: ok");
     }
 }
