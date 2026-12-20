@@ -19,16 +19,12 @@ use std::ops::Range;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use objc2::{msg_send, sel};
+use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
 use objc2_foundation::{NSRange, NSString};
 use unicode_segmentation::UnicodeSegmentation;
 
 unsafe extern "C" {
     fn class_addMethod(class: *const AnyClass, selector: Sel, implementation: *const c_void, types: *const c_char) -> Bool;
-}
-
-#[link(name = "AppKit", kind = "framework")]
-unsafe extern "C" {
-    static NSPasteboardTypeString: &'static AnyObject;
 }
 
 /// The type encodings of `-(BOOL)m:(id)a` and `-(BOOL)m:(id)a b:(id)b`: `BOOL` is `bool` on Apple
@@ -46,7 +42,9 @@ thread_local! {
 /// The focused field as its input method sees it: its published text, UTF-16, and the selection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Field {
+    /// The field's text, as it publishes it, in UTF-16 units.
     pub(crate) text: Vec<u16>,
+    /// The selection in `text`, in UTF-16 units: empty at the caret.
     pub(crate) selection: Range<usize>,
 }
 
@@ -61,8 +59,11 @@ impl Field {
 /// A pasteboard type a service names: none, plain text, or another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
+    /// No type: the service sends or takes nothing.
     None,
+    /// `NSPasteboardTypeString`, plain text.
     Text,
+    /// Any other type, which a field neither sends nor takes.
     Other,
 }
 
@@ -85,18 +86,23 @@ pub(crate) fn requests(send: Kind, returns: Kind, field: Option<&Field>) -> bool
 /// Edit › Transformations' cases.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Case {
+    /// Make Upper Case, `uppercaseWord:`.
     Upper,
+    /// Make Lower Case, `lowercaseWord:`.
     Lower,
+    /// Capitalize, `capitalizeWord:`.
     Capitalized,
 }
 
 impl Case {
+    /// The case AppKit's `action` asks for.
     fn of(action: Sel) -> Option<Case> {
         [(sel!(uppercaseWord:), Case::Upper), (sel!(lowercaseWord:), Case::Lower), (sel!(capitalizeWord:), Case::Capitalized)]
             .into_iter()
             .find_map(|(s, case)| (s == action).then_some(case))
     }
 
+    /// `text` in this case.
     fn apply(self, text: &str) -> String {
         match self {
             Case::Upper => text.to_uppercase(),
@@ -281,25 +287,24 @@ extern "C" fn requestor(this: *mut AnyObject, _: Sel, send: *mut AnyObject, retu
 
 extern "C" fn write_selection(this: *mut AnyObject, _: Sel, pasteboard: *mut AnyObject, _types: *mut AnyObject) -> Bool {
     guarded(this, Bool::NO, |view| {
-        // SAFETY: a live view of the class; AppKit passes a live pasteboard.
+        // SAFETY: a live view of the class; AppKit passes a live pasteboard, and the type is its
+        // own constant.
         unsafe {
-            let (Some(pasteboard), Some(text)) = (pasteboard.as_ref(), field_of(view).and_then(|f| f.selected())) else { return Bool::NO };
-            let text = NSString::from_str(&text);
-            let _: isize = msg_send![pasteboard, clearContents];
-            msg_send![pasteboard, setString: &*text, forType: NSPasteboardTypeString]
+            let (Some(pasteboard), Some(text)) = (pasteboard.cast::<NSPasteboard>().as_ref(), field_of(view).and_then(|f| f.selected())) else { return Bool::NO };
+            pasteboard.clearContents();
+            Bool::new(pasteboard.setString_forType(&NSString::from_str(&text), NSPasteboardTypeString))
         }
     })
 }
 
 extern "C" fn read_selection(this: *mut AnyObject, _: Sel, pasteboard: *mut AnyObject) -> Bool {
     guarded(this, Bool::NO, |view| {
-        // SAFETY: a live view of the class; AppKit passes a live pasteboard; the text read is a
-        // live NSString or nil.
+        // SAFETY: a live view of the class; AppKit passes a live pasteboard, and the type is its
+        // own constant.
         unsafe {
-            let Some(pasteboard) = pasteboard.as_ref() else { return Bool::NO };
+            let Some(pasteboard) = pasteboard.cast::<NSPasteboard>().as_ref() else { return Bool::NO };
             let Some(field) = field_of(view) else { return Bool::NO };
-            let text: *mut NSString = msg_send![pasteboard, stringForType: NSPasteboardTypeString];
-            let Some(text) = text.as_ref() else { return Bool::NO };
+            let Some(text) = pasteboard.stringForType(NSPasteboardTypeString) else { return Bool::NO };
             put(view, field.selection, &text.to_string());
             Bool::YES
         }

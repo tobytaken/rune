@@ -119,18 +119,17 @@ fn the_view_hands_services_its_selection_and_puts_their_text_in_its_place() {
     unsafe {
         let view: Retained<AnyObject> = msg_send![stub_class(), new];
         STUB.with(|s| *s.borrow_mut() = (Some(field("fix this sentense", 4..17)), Vec::new()));
-        let text = NSPasteboardTypeString as *const AnyObject as *mut AnyObject;
+        let text = std::ptr::from_ref::<NSString>(NSPasteboardTypeString).cast::<AnyObject>().cast_mut();
         let none = std::ptr::null_mut::<AnyObject>();
         let requestor: *mut AnyObject = msg_send![&*view, validRequestorForSendType: text, returnType: text];
         assert!(std::ptr::eq(requestor, &*view), "Writing Tools reads and replaces the selection");
 
         let written: Bool = msg_send![&*view, writeSelectionToPasteboard: &**pasteboard, types: none];
         assert!(written.as_bool());
-        assert_eq!(pasteboard.stringForType(&*(NSPasteboardTypeString as *const AnyObject as *const NSString)).map(|s| s.to_string()).as_deref(), Some("this sentense"));
+        assert_eq!(pasteboard.stringForType(NSPasteboardTypeString).map(|s| s.to_string()).as_deref(), Some("this sentense"));
 
-        let _: isize = msg_send![&**pasteboard, clearContents];
-        let fixed = NSString::from_str("this sentence");
-        let _: Bool = msg_send![&**pasteboard, setString: &*fixed, forType: NSPasteboardTypeString];
+        pasteboard.clearContents();
+        assert!(pasteboard.setString_forType(&NSString::from_str("this sentence"), NSPasteboardTypeString));
         let read: Bool = msg_send![&*view, readSelectionFromPasteboard: &**pasteboard];
         assert!(read.as_bool());
         assert_eq!(STUB.with(|s| s.borrow().1.clone()), [("this sentence".to_owned(), 4..17)], "in the selection's place");
