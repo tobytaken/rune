@@ -438,3 +438,63 @@ fn plain_text_pasteboard_extracts_utf8_and_plain_text_and_tracks_over_text() {
     assert_eq!(drag_state(key), (false, false, None));
     drop(guard);
 }
+
+/// An `NSDraggingInfo` whose source offers nothing: Rune's own handling refuses it at once.
+fn offering_nothing() -> Retained<AnyObject> {
+    static CLASS: std::sync::OnceLock<&'static AnyClass> = std::sync::OnceLock::new();
+    let class = *CLASS.get_or_init(|| {
+        let mut builder = ClassBuilder::new(c"RuneTestDraggingInfo", objc2::class!(NSObject)).expect("a new class");
+        unsafe extern "C" fn mask(_: &AnyObject, _: Sel) -> usize { 0 }
+        // SAFETY: `-draggingSourceOperationMask` returns an `NSDragOperation`.
+        unsafe { builder.add_method(sel!(draggingSourceOperationMask), mask as unsafe extern "C" fn(_, _) -> _); }
+        builder.register()
+    });
+    // SAFETY: a plain `NSObject` subclass, new and retained.
+    unsafe { msg_send![class, new] }
+}
+
+#[test]
+fn an_apps_handoff_takes_the_steps_it_answers_and_rune_the_rest() {
+    let view = objc2_foundation::NSObject::new();
+    let info = offering_nothing();
+    let key = key(&view);
+    let guard = register(key);
+    let heard = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let taken = std::rc::Rc::new(Cell::new(true));
+    let (h, t) = (heard.clone(), taken.clone());
+    handoff::set(Some(Box::new(move |step, _view, info| {
+        h.borrow_mut().push((step, info.is_some()));
+        if !t.get() { return None; }
+        Some(match step { handoff::Step::Prepare => 1, handoff::Step::Perform => 0, _ => 16 })
+    })));
+    // SAFETY: `view` and `info` are live objects, as AppKit would pass them.
+    unsafe {
+        assert_eq!(entered(&view, sel!(draggingEntered:), &info), 16, "the app's target takes it, with a move");
+        assert_eq!(updated(&view, sel!(draggingUpdated:), &info), 16);
+        assert!(prepare(&view, sel!(prepareForDragOperation:), &info).as_bool(), "a nonzero answer lets it drop");
+        assert!(!perform(&view, sel!(performDragOperation:), &info).as_bool(), "the app's target refused the drop");
+        assert!(take_key(key).is_empty(), "Rune's drawing heard nothing of it");
+
+        // A drag Rune has leaves Rune's drawing as the app's target takes it.
+        push(key, FileStep::Enter(vec!["a".into()], Some((1.0, 1.0))));
+        assert_eq!(updated(&view, sel!(draggingUpdated:), &info), 16);
+        assert!(!over(key));
+        assert_eq!(take_key(key), [FileStep::Enter(vec!["a".into()], Some((1.0, 1.0))), FileStep::Leave]);
+
+        // Steps the handoff leaves are Rune's, which refuses a source offering nothing; the
+        // handoff hears every exit all the same.
+        taken.set(false);
+        assert_eq!(entered(&view, sel!(draggingEntered:), &info), 0);
+        assert!(!prepare(&view, sel!(prepareForDragOperation:), &info).as_bool(), "Rune has no drag over it");
+        exited(&view, sel!(draggingExited:), std::ptr::null_mut());
+    }
+    handoff::set(None);
+    let steps: Vec<_> = heard.borrow().iter().map(|(s, _)| *s).collect();
+    use handoff::Step::*;
+    assert_eq!(steps, [Entered, Updated, Prepare, Perform, Updated, Entered, Prepare, Exited]);
+    assert_eq!(heard.borrow().last(), Some(&(Exited, false)), "an exit AppKit gave no info for");
+    // SAFETY: as above.
+    unsafe { assert_eq!(entered(&view, sel!(draggingEntered:), &info), 0, "with no handoff, Rune's own") };
+    assert_eq!(heard.borrow().len(), 8);
+    drop(guard);
+}

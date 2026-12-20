@@ -8,6 +8,7 @@
 
 #![allow(unsafe_code)]
 
+pub mod handoff;
 mod staging;
 
 use std::cell::{Cell, RefCell};
@@ -338,22 +339,35 @@ fn make_promise_reader(
     })
 }
 
+/// The app's answer for a drag entering or moving, if its handoff takes it: a drag Rune took
+/// leaves Rune's drawing as the app's target takes it.
+fn handed_off(step: handoff::Step, this: &AnyObject, info: &AnyObject) -> Option<usize> {
+    let op = handoff::ask(step, this, Some(info))?;
+    if over(key(this)) { push(key(this), FileStep::Leave); }
+    Some(op)
+}
+
 unsafe extern "C" fn entered(this: &AnyObject, _: Sel, info: &AnyObject) -> usize {
     // SAFETY: AppKit invokes `-draggingEntered:` on the main thread with this subclassed `NSView` and a live `NSDraggingInfo`.
-    contained(0, || unsafe { update(this, info) })
+    contained(0, || handed_off(handoff::Step::Entered, this, info).unwrap_or_else(|| unsafe { update(this, info) }))
 }
 
 unsafe extern "C" fn updated(this: &AnyObject, _: Sel, info: &AnyObject) -> usize {
     // SAFETY: AppKit invokes `-draggingUpdated:` on the main thread with this subclassed `NSView` and a live `NSDraggingInfo`.
-    contained(0, || unsafe { update(this, info) })
+    contained(0, || handed_off(handoff::Step::Updated, this, info).unwrap_or_else(|| unsafe { update(this, info) }))
 }
 
-unsafe extern "C" fn exited(this: &AnyObject, _: Sel, _info: *mut AnyObject) {
-    contained((), || if over(key(this)) { push(key(this), FileStep::Leave); });
+unsafe extern "C" fn exited(this: &AnyObject, _: Sel, info: *mut AnyObject) {
+    contained((), || {
+        // SAFETY: AppKit passes a live `NSDraggingInfo` or nil.
+        handoff::ask(handoff::Step::Exited, this, unsafe { info.as_ref() });
+        if over(key(this)) { push(key(this), FileStep::Leave); }
+    });
 }
 
-unsafe extern "C" fn prepare(this: &AnyObject, _: Sel, _info: &AnyObject) -> Bool {
+unsafe extern "C" fn prepare(this: &AnyObject, _: Sel, info: &AnyObject) -> Bool {
     contained(Bool::NO, || {
+        if let Some(op) = handoff::ask(handoff::Step::Prepare, this, Some(info)) { return Bool::new(op != 0); }
         let (is_over, is_text, text_accepted) = drag_state(key(this));
         Bool::new(is_over && !(is_text && text_accepted == Some(false)))
     })
@@ -365,7 +379,10 @@ unsafe extern "C" fn prepare(this: &AnyObject, _: Sel, _info: &AnyObject) -> Boo
 unsafe extern "C" fn perform(this: &AnyObject, _: Sel, info: &AnyObject) -> Bool {
     // SAFETY: AppKit invokes `-performDragOperation:` on the main thread with this subclassed
     // `NSView` and a live `NSDraggingInfo`.
-    contained(Bool::NO, || unsafe { perform_drop(this, info) })
+    contained(Bool::NO, || match handoff::ask(handoff::Step::Perform, this, Some(info)) {
+        Some(op) => Bool::new(op != 0),
+        None => unsafe { perform_drop(this, info) },
+    })
 }
 
 unsafe fn perform_drop(this: &AnyObject, info: &AnyObject) -> Bool {

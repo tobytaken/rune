@@ -246,7 +246,7 @@ pub use platform::ios;
 pub use platform::languages::system_languages;
 #[cfg(target_os = "macos")]
 #[doc(hidden)]
-pub use platform::macos::{appearance as macos_appearance, panel_bridge as macos_panel_bridge};
+pub use platform::macos::{appearance as macos_appearance, drop::handoff as macos_drag_handoff, panel_bridge as macos_panel_bridge};
 pub use platform::preferences::{
     Appearance, SystemContrast, last_appearance, leave_preferences_to_app,
 };
