@@ -5,8 +5,8 @@
 // node of the part it shows. The node then answers for it:
 //
 // - its `accessibilityChildren` end with the graft;
-// - an `accessibilityHitTest:` that lands on the node asks the graft, and is the graft where
-//   the graft answers none;
+// - an `accessibilityHitTest:` that lands on the node is the graft, which the other process
+//   hit-tests on (a remote element asked here answers with nothing AppKit can send);
 // - while the node has the focus, the focused element is the graft's.
 //
 // The other process sets the node's element as its own element's parent, so that assistive
@@ -22,7 +22,6 @@ use objc2::{
     runtime::AnyObject,
 };
 use objc2_app_kit::{NSAccessibilityLayoutChangedNotification, NSAccessibilityPostNotification};
-use objc2_foundation::NSPoint;
 use std::{cell::RefCell, collections::HashMap, ffi::c_void, ptr::null_mut};
 
 struct Graft {
@@ -138,11 +137,6 @@ fn retained(object: &AnyObject) -> Id<AnyObject> {
     unsafe { Id::retain(object as *const AnyObject as *mut AnyObject) }.expect("non-null")
 }
 
-/// The graft's element at `point` (on Cocoa's screen), or null.
-pub(crate) fn hit_test(graft: &AnyObject, point: NSPoint) -> *mut AnyObject {
-    // SAFETY: NSAccessibility's hit test, on the main thread.
-    unsafe { msg_send![graft, accessibilityHitTest: point] }
-}
 
 /// The graft's focused element, or null.
 pub(crate) fn focused(graft: &AnyObject) -> *mut AnyObject {

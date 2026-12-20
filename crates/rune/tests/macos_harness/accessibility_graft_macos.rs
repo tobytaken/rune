@@ -120,18 +120,14 @@ mod mac {
                     check(children(slot).last() == Some(&graft_ptr), "the slot's children end with the graft");
                     check(heard.borrow().first() == Some(&(SLOT.to_owned(), slot.addr())), "the listener heard the slot as the graft's parent");
                     check(macos_accessibility_graft::parent(SLOT).is_some_and(|p| Retained::as_ptr(&p).cast_mut() == slot), "parent() is the slot");
-                    // A hit test at the slot's middle, on Cocoa's screen, reaches the graft, whose own
-                    // hit test answers itself or nothing.
+                    // A hit test at the slot's middle, on Cocoa's screen, is the graft, which the
+                    // other process hit-tests on.
                     // SAFETY: NSAccessibility on the main thread.
                     unsafe {
                         let frame: NSRect = msg_send![slot, accessibilityFrame];
                         let middle = NSPoint::new(frame.origin.x + frame.size.width / 2.0, frame.origin.y + frame.size.height / 2.0);
                         let hit: *mut AnyObject = msg_send![view, accessibilityHitTest: middle];
-                        let graft_hit: *mut AnyObject = msg_send![graft_ptr, accessibilityHitTest: middle];
-                        check(
-                            hit == graft_ptr || (!graft_hit.is_null() && hit == graft_hit),
-                            "a hit test on the slot is the graft's answer, or the graft where it answers none",
-                        );
+                        check(hit == graft_ptr, "a hit test on the slot is the graft");
                     }
                     // Taken away, the slot has its own children again.
                     macos_accessibility_graft::set(SLOT, None);

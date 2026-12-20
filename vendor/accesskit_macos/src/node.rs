@@ -1080,15 +1080,14 @@ declare_class!(
 
         // Rune (vendor/accesskit_macos.patch): AppKit's own hit test of a view descends through
         // its elements by their frames, and stops at a node with another process's element
-        // grafted under it (graft.rs), which has no frame in this process: the graft hit-tests,
-        // and is the answer where it answers none. Any other node answers as AppKit does.
+        // grafted under it (graft.rs), which has no frame in this process: the answer is the
+        // graft, which the other process hit-tests on. Any other node answers as AppKit does.
         #[method(accessibilityHitTest:)]
         fn hit_test(&self, point: NSPoint) -> *mut AnyObject {
             let author_id = self.resolve(|node| node.author_id().map(str::to_owned)).flatten();
             let this: &AnyObject = self;
             if let Some(graft) = crate::graft::under(author_id.as_deref(), this) {
-                let hit = crate::graft::hit_test(&graft, point);
-                return if hit.is_null() { Id::autorelease_return(graft) } else { hit };
+                return Id::autorelease_return(graft);
             }
             unsafe { objc2::msg_send![super(self), accessibilityHitTest: point] }
         }
@@ -3683,7 +3682,8 @@ mod tests {
     }
 
     // AppKit's own hit test of a view descends through its elements by their frames, and so stops
-    // at a grafted node: another process's element has no frame here. The node asks its graft.
+    // at a grafted node: another process's element has no frame here. The node answers with its
+    // graft, which the other process hit-tests on.
     #[test]
     fn a_hit_test_in_a_grafted_node_is_the_grafts_answer() {
         let mut root = Node::new(Role::Window);
@@ -3708,7 +3708,7 @@ mod tests {
 
         let slot = platform_node(&ctx, NodeId(1));
         let hit: *mut AnyObject = unsafe { msg_send![&slot, accessibilityHitTest: point] };
-        assert!(std::ptr::eq(hit, &*element), "the grafted node answers with its graft's hit");
+        assert!(std::ptr::eq(hit, &*element), "the grafted node answers with its graft");
 
         let other = platform_node(&ctx, NodeId(2));
         let hit: *mut AnyObject = unsafe { msg_send![&other, accessibilityHitTest: point] };
