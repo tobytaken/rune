@@ -58,6 +58,7 @@ impl Spot {
 impl Drop for Spot {
     fn drop(&mut self) {
         SPOTS.try_with(|s| s.borrow_mut().remove(&self.0)).ok();
+        crate::platform::macos::full_screen_lights::forget(self.0);
     }
 }
 

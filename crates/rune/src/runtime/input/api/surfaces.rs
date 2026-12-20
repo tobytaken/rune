@@ -162,6 +162,7 @@ impl<S: 'static> Runtime<S> {
         core pub fn is_full_screen(&self) -> bool;
         #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
         core_mut pub(crate) fn take_window_menu(&mut self) -> Option<WindowMenu>;
+        core pub fn headless_titlebar(&self) -> Option<crate::Titlebar>;
         core pub(crate) fn titlebar_set(&self) -> crate::titlebar::TitlebarSet;
         #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
         core_mut pub(crate) fn take_titlebar_changed(&mut self) -> bool;

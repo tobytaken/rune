@@ -52,6 +52,7 @@ pub struct Titlebar {
     traffic_lights: Option<(f32, f32)>,
     controls: bool,
     own_frame: bool,
+    controls_in_full_screen: bool,
 }
 
 impl Titlebar {
@@ -59,7 +60,7 @@ impl Titlebar {
     pub const CAPTION_BUTTON_WIDTH: f32 = 46.0;
 
     pub const fn new(height: f32) -> Self {
-        Self { height, traffic_lights: None, controls: true, own_frame: false }
+        Self { height, traffic_lights: None, controls: true, own_frame: false, controls_in_full_screen: false }
     }
 
     /// macOS: the close button's top-left, in points from the window's top-left, for this
@@ -82,6 +83,23 @@ impl Titlebar {
     pub const fn controls(mut self, shown: bool) -> Self {
         self.controls = shown;
         self
+    }
+
+    /// macOS: whether the traffic lights stay where [`Self::traffic_lights`] puts them in full
+    /// screen too, as sidebar apps keep theirs in the sidebar's corner, rather than moving onto
+    /// the titlebar AppKit brings down with the menu bar. That titlebar then stays hidden, and
+    /// Minimize is off, as AppKit's own is in full screen. With [`Self::controls`] `false` the
+    /// window shows no buttons in full screen, and the titlebar still stays hidden. Defaults to
+    /// `false`, AppKit's own way. Ignored elsewhere, and without [`Self::traffic_lights`].
+    pub const fn controls_in_full_screen(mut self, kept: bool) -> Self {
+        self.controls_in_full_screen = kept;
+        self
+    }
+
+    /// Whether the traffic lights stay at their spot in full screen
+    /// ([`Self::controls_in_full_screen`], `false` by default).
+    pub const fn keeps_controls_in_full_screen(&self) -> bool {
+        self.controls_in_full_screen
     }
 
     pub fn height(&self) -> f32 {
@@ -207,6 +225,21 @@ mod set_tests {
         assert!(!hide_set.changes(unset, Some(hidden)));
         assert!(!TitlebarSet { titlebar: None, height: Some(44.0) }.over(hidden).has_controls());
         assert_eq!(hidden.mac_chrome(Chrome::DEFAULT), Chrome { full_size_content: true, drag_regions: true, traffic_lights: None });
+    }
+
+    #[test]
+    fn controls_in_full_screen_defaults_false_and_is_tracked_by_titlebar_set() {
+        let base = Titlebar::new(48.0).traffic_lights(16.0, 17.0);
+        assert!(!base.keeps_controls_in_full_screen());
+        let kept = base.controls_in_full_screen(true);
+        assert!(kept.keeps_controls_in_full_screen());
+        assert!(!kept.controls_in_full_screen(false).keeps_controls_in_full_screen());
+
+        let unset = TitlebarSet::default();
+        assert!(TitlebarSet { titlebar: Some(kept), height: None }.changes(unset, Some(base)));
+        assert!(TitlebarSet { titlebar: None, height: Some(52.0) }.over(kept).keeps_controls_in_full_screen());
+        // Outside full screen the window draws the same frame either way.
+        assert_eq!(kept.mac_chrome(Chrome::DEFAULT), base.mac_chrome(Chrome::DEFAULT));
     }
 
     #[test]

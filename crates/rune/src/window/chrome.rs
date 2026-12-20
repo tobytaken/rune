@@ -52,6 +52,20 @@ fn place_chrome_for(window: &Window, chrome: Chrome, state: full_screen::State) 
     mac::titlebar_inset(window, state)
 }
 
+/// In settled full screen, keeps the traffic lights at the titlebar's spot and the titlebar AppKit
+/// brings down with the menu bar hidden (`Titlebar::controls_in_full_screen`), or shows the
+/// window's own buttons on that titlebar, AppKit's way; outside it, takes the stand-ins away.
+#[cfg(target_os = "macos")]
+fn sync_full_screen_lights(window: &Window, titlebar: Option<crate::Titlebar>, full_screen: bool) {
+    use crate::platform::macos::full_screen_lights;
+    let kept = titlebar.filter(|t| full_screen && t.keeps_controls_in_full_screen());
+    let spot = kept.filter(|t| t.has_controls()).and_then(|t| t.traffic_lights_origin());
+    full_screen_lights::sync(window, spot, kept.is_some());
+    if full_screen && kept.is_none() && titlebar.is_some_and(|t| t.has_controls()) {
+        full_screen_lights::show_on_full_screen_titlebar(window);
+    }
+}
+
 /// The frame the window draws for the app's `chrome` and `titlebar` as the view `set` it
 /// (`Cx::set_titlebar`, `Cx::titlebar_height`): on macOS a titlebar is a full-size content
 /// view with the traffic lights where the titlebar or the app placed them, else in the band's
@@ -93,6 +107,8 @@ fn sync_chrome_with_wm_state(rt: &mut RuntimeCore, w: &Win, chrome: Chrome, titl
     if let Some(t) = resolved && (!full_screen || !t.has_controls()) {
         crate::platform::macos::traffic_lights::set_hidden(&w.window, !t.has_controls());
     }
+    #[cfg(target_os = "macos")]
+    sync_full_screen_lights(&w.window, resolved, full_screen && w.full_screen_state() == full_screen::State::FullScreen);
     let frame = frame_chrome(chrome, titlebar, rt.titlebar_set());
     #[cfg(target_os = "macos")]
     let leading = place_chrome_for(&w.window, frame, w.full_screen_state());

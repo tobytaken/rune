@@ -548,3 +548,30 @@ fn headless_script_clipboard_change_runs_hook_and_publishes_script_event() {
     let count = run.events().iter().filter(|e| matches!(e.event, super::ScriptEvent::ClipboardChange)).count();
     assert_eq!(count, 2);
 }
+
+#[test]
+fn headless_titlebar_reports_what_the_view_set_over_the_apps_titlebar() {
+    struct State { lights: bool }
+    fn view(s: &State, cx: &mut crate::Cx<State>) -> crate::El {
+        if s.lights {
+            cx.set_titlebar(crate::Titlebar::new(48.0).traffic_lights(16.0, 17.0).controls_in_full_screen(true));
+        }
+        crate::el().w_full().h_full()
+    }
+    let mut rt = crate::Runtime::new(State { lights: false }, view, (300.0, 100.0), crate::Env::new(true, 1.0));
+    assert_eq!(rt.headless_titlebar(), None, "no App::titlebar, no titlebar");
+
+    let base = crate::Titlebar::new(48.0).controls(false).own_frame(true);
+    rt.headless_chrome(crate::Chrome::DEFAULT, Some(base), false);
+    rt.frame(0.0);
+    assert_eq!(rt.headless_titlebar(), Some(base), "the app's own until the view sets one");
+
+    rt.update(|s, _| s.lights = true);
+    rt.frame(0.1);
+    let shown = rt.headless_titlebar().expect("titlebar");
+    assert!(shown.has_controls() && shown.keeps_controls_in_full_screen() && shown.has_own_frame());
+    assert_eq!(shown.traffic_lights_origin(), Some((16.0, 17.0)));
+
+    rt.headless_chrome(crate::Chrome::DEFAULT, Some(base), true);
+    assert_eq!(rt.headless_titlebar(), None, "a borderless window has none");
+}

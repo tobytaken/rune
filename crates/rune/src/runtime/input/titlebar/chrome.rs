@@ -204,6 +204,15 @@ impl RuntimeCore {
         self.host.titlebar.headless_chrome
     }
 
+    /// The titlebar a run without a window draws: `App::titlebar`, with what the view set over it
+    /// (`Cx::set_titlebar`, `Cx::titlebar_height`), as a window would take it. For a harness that
+    /// checks where an app puts the window's controls, such as whether the traffic lights show
+    /// and where. `None` without `App::titlebar`, for a borderless window, and in a run with a
+    /// window, whose shell holds the titlebar.
+    pub fn headless_titlebar(&self) -> Option<crate::Titlebar> {
+        self.host.titlebar.headless.map(|(_, base)| self.host.titlebar.set.over(base))
+    }
+
     /// `Cx::set_titlebar` and `Cx::titlebar_height`, as the last view set them; empty keeps
     /// `App::titlebar`'s.
     pub(crate) fn titlebar_set(&self) -> crate::titlebar::TitlebarSet {
