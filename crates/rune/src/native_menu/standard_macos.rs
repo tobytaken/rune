@@ -106,6 +106,7 @@ pub(super) fn defer_event(event: &NSEvent, run: Arc<dyn Fn() + Send + Sync>) -> 
 pub(crate) fn adopt() {
     hook_view_class();
     super::responder_macos::adopt();
+    crate::platform::macos::text_services::adopt();
 }
 
 fn hook_view_class() {
