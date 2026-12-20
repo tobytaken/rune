@@ -175,6 +175,12 @@ fn vendored_accesskit_macos_grafts_another_processs_element_and_patch_preserves_
             && MACOS_NODE_RS.contains("arrayByAddingObject: &*graft"),
         "vendor/accesskit_macos/src/node.rs must append a node's graft to its children"
     );
+    // AppKit's own hit test of a view stops at a grafted node, which asks its graft.
+    assert!(
+        MACOS_NODE_RS.contains("#[method(accessibilityHitTest:)]")
+            && MACOS_NODE_RS.contains("let hit = crate::graft::hit_test(&graft, point);"),
+        "vendor/accesskit_macos/src/node.rs must hand a grafted node's own hit test to its graft"
+    );
     assert!(
         MACOS_ADAPTER_RS.contains("crate::graft::hit_test(&graft, screen_point)")
             && MACOS_ADAPTER_RS.contains("crate::graft::focused(&graft)"),
@@ -187,7 +193,8 @@ fn vendored_accesskit_macos_grafts_another_processs_element_and_patch_preserves_
     assert!(
         MACOS_PATCH.contains("+++ b/src/graft.rs")
             && MACOS_PATCH.contains("+        match crate::graft::under(author_id.as_deref(), this) {")
-            && MACOS_PATCH.contains("+            let hit = crate::graft::hit_test(&graft, screen_point);"),
+            && MACOS_PATCH.contains("+            let hit = crate::graft::hit_test(&graft, screen_point);")
+            && MACOS_PATCH.contains("+                let hit = crate::graft::hit_test(&graft, point);"),
         "vendor/accesskit_macos.patch must carry the graft"
     );
 }

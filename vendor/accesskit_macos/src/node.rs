@@ -1078,6 +1078,21 @@ declare_class!(
             self.children_internal()
         }
 
+        // Rune (vendor/accesskit_macos.patch): AppKit's own hit test of a view descends through
+        // its elements by their frames, and stops at a node with another process's element
+        // grafted under it (graft.rs), which has no frame in this process: the graft hit-tests,
+        // and is the answer where it answers none. Any other node answers as AppKit does.
+        #[method(accessibilityHitTest:)]
+        fn hit_test(&self, point: NSPoint) -> *mut AnyObject {
+            let author_id = self.resolve(|node| node.author_id().map(str::to_owned)).flatten();
+            let this: &AnyObject = self;
+            if let Some(graft) = crate::graft::under(author_id.as_deref(), this) {
+                let hit = crate::graft::hit_test(&graft, point);
+                return if hit.is_null() { Id::autorelease_return(graft) } else { hit };
+            }
+            unsafe { objc2::msg_send![super(self), accessibilityHitTest: point] }
+        }
+
         #[method_id(accessibilityChildrenInNavigationOrder)]
         fn children_in_navigation_order(&self) -> Option<Id<NSArray<PlatformNode>>> {
             // For now, we assume the children are in navigation order.
@@ -3665,5 +3680,40 @@ mod tests {
         let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&slot, accessibilityChildren] };
         assert_eq!(children.len(), 1, "the graft taken away");
         crate::graft::set_parent_listener(None);
+    }
+
+    // AppKit's own hit test of a view descends through its elements by their frames, and so stops
+    // at a grafted node: another process's element has no frame here. The node asks its graft.
+    #[test]
+    fn a_hit_test_in_a_grafted_node_is_the_grafts_answer() {
+        let mut root = Node::new(Role::Window);
+        root.set_children(vec![NodeId(1), NodeId(2)]);
+        let mut slot = Node::new(Role::Document);
+        slot.set_author_id("graft-hit-slot");
+        let mut other = Node::new(Role::Document);
+        other.set_author_id("graft-hit-other");
+        let (ctx, _) = make_context(TreeUpdate {
+            nodes: vec![(NodeId(0), root), (NodeId(1), slot), (NodeId(2), other)],
+            tree: Some(TreeInfo::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(0),
+        });
+        // An element whose own hit test answers itself, as AppKit's elements do.
+        let element: Id<AnyObject> = unsafe {
+            let e: Id<NSObject> = msg_send_id![objc2::class!(NSAccessibilityElement), new];
+            Id::into_super(e)
+        };
+        unsafe { crate::graft::set("graft-hit-slot", Id::as_ptr(&element) as *mut _) };
+        let point = NSPoint::new(10.0, 10.0);
+
+        let slot = platform_node(&ctx, NodeId(1));
+        let hit: *mut AnyObject = unsafe { msg_send![&slot, accessibilityHitTest: point] };
+        assert!(std::ptr::eq(hit, &*element), "the grafted node answers with its graft's hit");
+
+        let other = platform_node(&ctx, NodeId(2));
+        let hit: *mut AnyObject = unsafe { msg_send![&other, accessibilityHitTest: point] };
+        assert!(!std::ptr::eq(hit, &*element), "another node answers as AppKit does");
+
+        unsafe { crate::graft::set("graft-hit-slot", std::ptr::null_mut()) };
     }
 }
