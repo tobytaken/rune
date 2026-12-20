@@ -83,7 +83,7 @@ fn macos_items_go_before_the_macs_own_and_stand_in_for_standard_items_on_main(mt
     // AppKit's own Writing Tools submenu after Select All, each tool sent to the first responder.
     let after_select_all = edit_shown.iter().position(|a| a == "selectAll:").unwrap() + 1;
     let writing_tools = entries(&edit).into_iter().filter(|i| !i.isHidden()).nth(after_select_all).expect("an item after Select All");
-    if NSMenuItem::class().responds_to(sel!(writingToolsItems)) {
+    if NSMenuItem::class().metaclass().responds_to(sel!(writingToolsItems)) {
         assert_eq!(writing_tools.title().to_string(), "Writing Tools");
         let tools = writing_tools.submenu().expect("a submenu");
         let first = tools.itemAtIndex(0).expect("Show Writing Tools");

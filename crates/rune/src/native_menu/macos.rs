@@ -324,9 +324,10 @@ unsafe fn build_item(
             EntryKind::WritingTools => {
                 // AppKit's own submenu, its tools picked by each item's tag; a hidden line before
                 // macOS 15.2.
+                // A class property: the metaclass answers it.
                 let class = NSMenuItem::class();
                 let items: Option<Retained<objc2_foundation::NSArray<NSMenuItem>>> =
-                    if class.responds_to(sel!(writingToolsItems)) { msg_send![class, writingToolsItems] } else { None };
+                    if class.metaclass().responds_to(sel!(writingToolsItems)) { msg_send![class, writingToolsItems] } else { None };
                 items.and_then(|items| items.firstObject()).unwrap_or_else(|| {
                     let line = NSMenuItem::separatorItem(mtm);
                     line.setHidden(true);
