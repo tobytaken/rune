@@ -325,7 +325,7 @@ fn plan_entries(
         match &d.kind {
             EntryKind::Separator => out.push(EntryPlan::Separator),
             // AppKit's first responder is the Mac's: Windows lists nothing for it.
-            EntryKind::Responder(_) => {}
+            EntryKind::Responder(_) | EntryKind::WritingTools => {}
             EntryKind::Action => {
                 let effective_enabled = ancestors_enabled && d.meta.enabled;
                 let Some(command_id) = commands.alloc(d.meta.id.clone(), effective_enabled) else {
