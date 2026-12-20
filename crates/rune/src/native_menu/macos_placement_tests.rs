@@ -12,7 +12,7 @@ fn macos_items_go_before_the_macs_own_and_stand_in_for_standard_items() { crate:
 #[allow(unsafe_code)]
 fn macos_items_go_before_the_macs_own_and_stand_in_for_standard_items_on_main(mtm: objc2::MainThreadMarker) {
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventModifierFlags, NSMenu, NSMenuItem};
-    use objc2::{rc::Retained, sel};
+    use objc2::{ClassType, rc::Retained, sel};
 
     let _labels = crate::labels::test_lock();
     crate::set_labels(|_| None);
@@ -31,6 +31,7 @@ fn macos_items_go_before_the_macs_own_and_stand_in_for_standard_items_on_main(mt
             .menu("Edit")
             .after("paste:"),
         MenuItem::responder("Delete", "delete:").view_key(shortcut("delete")).menu("Edit").after("paste:"),
+        MenuItem::writing_tools().menu("Edit").after("selectAll:"),
         MenuItem::with_action("Zoom In", nothing).menu("View").key_equivalent(shortcut("cmd+equal").typing('+')),
         MenuItem::with_action("Downloads", nothing).menu("Window").before("arrangeInFront:"),
         MenuItem::with_action("Extensions", nothing).menu("Window").before("arrangeInFront:"),
@@ -78,6 +79,17 @@ fn macos_items_go_before_the_macs_own_and_stand_in_for_standard_items_on_main(mt
     assert_eq!(paste_plain.keyEquivalent().to_string(), "v");
     let all = NSEventModifierFlags::Option | NSEventModifierFlags::Shift | NSEventModifierFlags::Command;
     assert_eq!(paste_plain.keyEquivalentModifierMask(), all);
+
+    // AppKit's own Writing Tools submenu after Select All, each tool sent to the first responder.
+    let after_select_all = edit_shown.iter().position(|a| a == "selectAll:").unwrap() + 1;
+    let writing_tools = entries(&edit).into_iter().filter(|i| !i.isHidden()).nth(after_select_all).expect("an item after Select All");
+    if NSMenuItem::class().metaclass().responds_to(sel!(writingToolsItems)) {
+        assert_eq!(writing_tools.title().to_string(), "Writing Tools");
+        let tools = writing_tools.submenu().expect("a submenu");
+        let first = tools.itemAtIndex(0).expect("Show Writing Tools");
+        assert_eq!(first.action(), Some(sel!(showWritingTools:)));
+        assert!(first.target().is_none(), "the first responder's");
+    }
 
     // Zoom In shows ⌘+, not ⌘=.
     let zoom_in = entries(&top("View")).into_iter().find(|i| i.title().to_string() == "Zoom In").unwrap();

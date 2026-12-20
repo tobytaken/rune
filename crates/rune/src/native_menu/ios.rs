@@ -415,7 +415,7 @@ fn plan_sections(
                 }
             }
             // A macOS responder item: UIKit's own edit menu has these.
-            EntryKind::Responder(_) => {}
+            EntryKind::Responder(_) | EntryKind::WritingTools => {}
             EntryKind::Action => {
                 if let Some(cmd) = plan_command(d, ancestors_enabled, commands) {
                     current.push(cmd);

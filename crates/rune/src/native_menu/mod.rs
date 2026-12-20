@@ -128,6 +128,8 @@ enum EntryKind {
     Submenu(Vec<Description>),
     /// Sends this AppKit action to the first responder ([`MenuItem::responder`]).
     Responder(String),
+    /// AppKit's own Writing Tools submenu ([`MenuItem::writing_tools`]).
+    WritingTools,
 }
 
 #[derive(Clone)]
@@ -165,6 +167,7 @@ enum ItemKind<S> {
     Separator,
     Submenu(Vec<MenuItem<S>>),
     Responder(String),
+    WritingTools,
 }
 
 impl<S> Clone for ItemKind<S> {
@@ -174,6 +177,7 @@ impl<S> Clone for ItemKind<S> {
             Self::Separator => Self::Separator,
             Self::Submenu(children) => Self::Submenu(children.clone()),
             Self::Responder(action) => Self::Responder(action.clone()),
+            Self::WritingTools => Self::WritingTools,
         }
     }
 }
@@ -299,6 +303,22 @@ impl<S> MenuItem<S> {
     pub fn responder(title: impl Into<String>, action: impl Into<String>) -> Self {
         Self { meta: ItemMeta::new(title.into()), kind: ItemKind::Responder(action.into()) }
     }
+    /// The Mac's Writing Tools submenu, AppKit's own (`NSMenuItem.writingToolsItems`, macOS
+    /// 15.2): Show Writing Tools, Proofread, Rewrite and the rest, in the system's words, each sent
+    /// to the first responder, which Writing Tools then works in. AppKit doesn't add it to an app's
+    /// Edit menu by itself. Placed with `menu`, `after` and `before` like any item, by the id
+    /// "Writing Tools". It has no action of Rune's: earlier macOS, other platforms and headless runs
+    /// don't list it.
+    ///
+    /// ```no_run
+    /// # use rune::{App, AppSpec, MenuItem, el};
+    /// let app = App::new(AppSpec::new("Demo", (400.0, 300.0), || (), |_, _| el()))
+    ///     .standard_menus()
+    ///     .menu_item(MenuItem::writing_tools().menu("Edit").after("selectAll:"));
+    /// ```
+    pub fn writing_tools() -> Self {
+        Self { meta: ItemMeta::new("Writing Tools".to_owned()), kind: ItemKind::WritingTools }
+    }
     /// A separator line, placed with `menu` or `dock` like an item. It has no id or title,
     /// can't be fired, and needs no unique id.
     pub fn separator() -> Self {
@@ -377,6 +397,7 @@ impl<S> MenuItem<S> {
             }
             ItemKind::Separator => EntryKind::Separator,
             ItemKind::Responder(action) => EntryKind::Responder(action),
+            ItemKind::WritingTools => EntryKind::WritingTools,
             ItemKind::Submenu(items) => {
                 let children = items.into_iter().map(|child| child.split(actions)).collect();
                 EntryKind::Submenu(children)
@@ -571,7 +592,7 @@ fn validate_entries<'a>(
             EntryKind::Responder(action) if action.trim().is_empty() || action.contains('\0') => {
                 return Err(MenuError::Invalid("empty responder action".into()));
             }
-            EntryKind::Action | EntryKind::Responder(_) => {
+            EntryKind::Action | EntryKind::Responder(_) | EntryKind::WritingTools => {
                 if d.meta.id.trim().is_empty() || d.meta.title.trim().is_empty() {
                     return Err(MenuError::Invalid("empty id or title".into()));
                 }
@@ -639,7 +660,7 @@ fn walk_leaves<'a>(
     for d in entries {
         match &d.kind {
             // A responder item has no action of the app's to look up or fire.
-            EntryKind::Separator | EntryKind::Responder(_) => {}
+            EntryKind::Separator | EntryKind::Responder(_) | EntryKind::WritingTools => {}
             EntryKind::Action => {
                 let index = *next_index;
                 *next_index += 1;

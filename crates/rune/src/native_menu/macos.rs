@@ -5,7 +5,7 @@
 
 use super::{Description, EntryKind, Location, MenuError};
 use std::{cell::{Cell, RefCell}, ffi::{c_char, c_void}, sync::Arc};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel, rc::Retained,
+use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel, rc::Retained,
     runtime::{AnyClass, AnyObject, Bool, Sel}};
 use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
 use objc2_foundation::{NSObject, NSString};
@@ -320,6 +320,19 @@ unsafe fn build_item(
                 item.setAlternate(d.meta.alternate);
                 super::set_key_equivalent(&item, d.meta.equivalent.as_ref());
                 item
+            }
+            EntryKind::WritingTools => {
+                // AppKit's own submenu, its tools picked by each item's tag; a hidden line before
+                // macOS 15.2.
+                // A class property: the metaclass answers it.
+                let class = NSMenuItem::class();
+                let items: Option<Retained<objc2_foundation::NSArray<NSMenuItem>>> =
+                    if class.metaclass().responds_to(sel!(writingToolsItems)) { msg_send![class, writingToolsItems] } else { None };
+                items.and_then(|items| items.firstObject()).unwrap_or_else(|| {
+                    let line = NSMenuItem::separatorItem(mtm);
+                    line.setHidden(true);
+                    line
+                })
             }
             EntryKind::Submenu(children) => {
                 let effective_enabled = ancestors_enabled && d.meta.enabled;
