@@ -127,9 +127,11 @@ mod mac {
                         let frame: NSRect = msg_send![slot, accessibilityFrame];
                         let middle = NSPoint::new(frame.origin.x + frame.size.width / 2.0, frame.origin.y + frame.size.height / 2.0);
                         let hit: *mut AnyObject = msg_send![view, accessibilityHitTest: middle];
-                        check(hit == graft_ptr || hit == slot, "a hit test on the slot reaches the graft or the slot");
                         let graft_hit: *mut AnyObject = msg_send![graft_ptr, accessibilityHitTest: middle];
-                        check(graft_hit.is_null() || hit == graft_ptr, "a hit the graft answers is the graft's");
+                        check(
+                            hit == graft_ptr || (!graft_hit.is_null() && hit == graft_hit),
+                            "a hit test on the slot is the graft's answer, or the graft where it answers none",
+                        );
                     }
                     // Taken away, the slot has its own children again.
                     macos_accessibility_graft::set(SLOT, None);

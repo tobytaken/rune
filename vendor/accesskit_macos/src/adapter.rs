@@ -425,7 +425,9 @@ impl Adapter {
         let node = root.node_at_point(point, &filter).unwrap_or(root);
         let platform_node = context.get_or_create_platform_node(node.id());
         // Rune (vendor/accesskit_macos.patch): inside a node with another process's element
-        // grafted under it (graft.rs), the graft hit-tests, outside the tree's borrow.
+        // grafted under it (graft.rs), the graft hit-tests, outside the tree's borrow. A remote
+        // element answers no hit itself: it's the answer then, which AppKit's accessibility
+        // carries into the other process.
         let author_id = node.author_id().map(str::to_owned);
         drop(tree);
         let parent: &AnyObject = &platform_node;
@@ -434,6 +436,7 @@ impl Adapter {
             if !hit.is_null() {
                 return hit.cast();
             }
+            return Id::autorelease_return(graft).cast();
         }
         Id::autorelease_return(platform_node) as *mut _
     }

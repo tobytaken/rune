@@ -5,7 +5,8 @@
 //! element then answers for it, so VoiceOver walks into it, hit-tests it and follows its focus:
 //!
 //! - its children end with the graft;
-//! - a hit test that lands on it asks the graft;
+//! - a hit test that lands on it asks the graft, and is the graft where the graft answers none,
+//!   which AppKit's accessibility carries into the other process;
 //! - while it has the focus, the focused element is the graft's.
 //!
 //! The other process makes the element under the key its own element's parent, so assistive

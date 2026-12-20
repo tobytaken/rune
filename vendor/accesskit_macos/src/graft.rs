@@ -5,7 +5,8 @@
 // node of the part it shows. The node then answers for it:
 //
 // - its `accessibilityChildren` end with the graft;
-// - an `accessibilityHitTest:` that lands on the node asks the graft;
+// - an `accessibilityHitTest:` that lands on the node asks the graft, and is the graft where
+//   the graft answers none;
 // - while the node has the focus, the focused element is the graft's.
 //
 // The other process sets the node's element as its own element's parent, so that assistive

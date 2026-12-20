@@ -39,7 +39,7 @@ index c378985..572358e 100644
 -[dev-dependencies.libtest-mimic]
 -version = "0.8.2"
 diff --git a/src/adapter.rs b/src/adapter.rs
-index 86b4b00..4019e2d 100644
+index 86b4b00..12ae76b 100644
 --- a/src/adapter.rs
 +++ b/src/adapter.rs
 @@ -16,9 +16,11 @@ use accesskit::{
@@ -270,7 +270,7 @@ index 86b4b00..4019e2d 100644
              if can_be_focused(&node) {
                  return Id::autorelease_return(context.get_or_create_platform_node(node.id()))
                      as *mut _;
-@@ -288,8 +420,21 @@ impl Adapter {
+@@ -288,8 +420,24 @@ impl Adapter {
          let tree = context.tree.borrow();
          let state = tree.state();
          let root = state.root();
@@ -280,7 +280,9 @@ index 86b4b00..4019e2d 100644
 -        Id::autorelease_return(context.get_or_create_platform_node(node.id())) as *mut _
 +        let platform_node = context.get_or_create_platform_node(node.id());
 +        // Rune (vendor/accesskit_macos.patch): inside a node with another process's element
-+        // grafted under it (graft.rs), the graft hit-tests, outside the tree's borrow.
++        // grafted under it (graft.rs), the graft hit-tests, outside the tree's borrow. A remote
++        // element answers no hit itself: it's the answer then, which AppKit's accessibility
++        // carries into the other process.
 +        let author_id = node.author_id().map(str::to_owned);
 +        drop(tree);
 +        let parent: &AnyObject = &platform_node;
@@ -289,6 +291,7 @@ index 86b4b00..4019e2d 100644
 +            if !hit.is_null() {
 +                return hit.cast();
 +            }
++            return Id::autorelease_return(graft).cast();
 +        }
 +        Id::autorelease_return(platform_node) as *mut _
      }
@@ -2191,10 +2194,10 @@ index 445419c..7dc7416 100644
 \ No newline at end of file
 diff --git a/src/graft.rs b/src/graft.rs
 new file mode 100644
-index 0000000..db484fa
+index 0000000..bb20009
 --- /dev/null
 +++ b/src/graft.rs
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,211 @@
 +// Rune (vendor/accesskit_macos.patch): another process's accessibility element grafted under a
 +// node of AccessKit's tree, by the node's author ID. An app that shows another process's content
 +// in part of its window (a browser whose pages draw in an engine process) grafts that content's
@@ -2202,7 +2205,8 @@ index 0000000..db484fa
 +// node of the part it shows. The node then answers for it:
 +//
 +// - its `accessibilityChildren` end with the graft;
-+// - an `accessibilityHitTest:` that lands on the node asks the graft;
++// - an `accessibilityHitTest:` that lands on the node asks the graft, and is the graft where
++//   the graft answers none;
 +// - while the node has the focus, the focused element is the graft's.
 +//
 +// The other process sets the node's element as its own element's parent, so that assistive
