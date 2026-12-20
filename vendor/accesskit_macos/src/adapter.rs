@@ -16,6 +16,7 @@ use accesskit::{
 };
 use accesskit_consumer::{FilterResult, Tree};
 use objc2::rc::{Id, WeakId};
+use objc2::runtime::AnyObject;
 use objc2_app_kit::NSView;
 use objc2_foundation::{MainThreadMarker, NSArray, NSObject, NSPoint};
 use std::fmt::{Debug, Formatter};
@@ -368,6 +369,22 @@ impl Adapter {
         let tree = context.tree.borrow();
         let state = tree.state();
         if let Some(node) = state.focus() {
+            // Rune (vendor/accesskit_macos.patch): a focused node with another process's element
+            // grafted under it (graft.rs) gives that element's focus, or the graft itself.
+            let grafted = node.author_id().filter(|id| crate::graft::graft_of(id).is_some());
+            if let Some(author_id) = grafted.map(str::to_owned) {
+                let platform_node = context.get_or_create_platform_node(node.id());
+                drop(tree);
+                let parent: &AnyObject = &platform_node;
+                if let Some(graft) = crate::graft::under(Some(&author_id), parent) {
+                    let focused = crate::graft::focused(&graft);
+                    if !focused.is_null() {
+                        return focused.cast();
+                    }
+                    return Id::autorelease_return(graft).cast();
+                }
+                return Id::autorelease_return(platform_node) as *mut _;
+            }
             if can_be_focused(&node) {
                 return Id::autorelease_return(context.get_or_create_platform_node(node.id()))
                     as *mut _;
@@ -403,8 +420,21 @@ impl Adapter {
         let tree = context.tree.borrow();
         let state = tree.state();
         let root = state.root();
+        let screen_point = point;
         let point = from_ns_point(&view, &root, point);
         let node = root.node_at_point(point, &filter).unwrap_or(root);
-        Id::autorelease_return(context.get_or_create_platform_node(node.id())) as *mut _
+        let platform_node = context.get_or_create_platform_node(node.id());
+        // Rune (vendor/accesskit_macos.patch): inside a node with another process's element
+        // grafted under it (graft.rs), the graft hit-tests, outside the tree's borrow.
+        let author_id = node.author_id().map(str::to_owned);
+        drop(tree);
+        let parent: &AnyObject = &platform_node;
+        if let Some(graft) = crate::graft::under(author_id.as_deref(), parent) {
+            let hit = crate::graft::hit_test(&graft, screen_point);
+            if !hit.is_null() {
+                return hit.cast();
+            }
+        }
+        Id::autorelease_return(platform_node) as *mut _
     }
 }

@@ -39,10 +39,14 @@ index c378985..572358e 100644
 -[dev-dependencies.libtest-mimic]
 -version = "0.8.2"
 diff --git a/src/adapter.rs b/src/adapter.rs
-index 86b4b00..f2479e8 100644
+index 86b4b00..4019e2d 100644
 --- a/src/adapter.rs
 +++ b/src/adapter.rs
-@@ -19,6 +19,7 @@ use objc2::rc::{Id, WeakId};
+@@ -16,9 +16,11 @@ use accesskit::{
+ };
+ use accesskit_consumer::{FilterResult, Tree};
+ use objc2::rc::{Id, WeakId};
++use objc2::runtime::AnyObject;
  use objc2_app_kit::NSView;
  use objc2_foundation::{MainThreadMarker, NSArray, NSObject, NSPoint};
  use std::fmt::{Debug, Formatter};
@@ -50,7 +54,7 @@ index 86b4b00..f2479e8 100644
  use std::{ffi::c_void, ptr::null_mut, rc::Rc};
  
  const PLACEHOLDER_ROOT_ID: NodeId = NodeId(0);
-@@ -75,6 +76,10 @@ impl ActionHandler for PlaceholderActionHandler {
+@@ -75,6 +77,10 @@ impl ActionHandler for PlaceholderActionHandler {
  #[derive(Debug)]
  pub struct Adapter {
      state: State,
@@ -61,7 +65,7 @@ index 86b4b00..f2479e8 100644
  }
  
  impl Adapter {
-@@ -100,7 +105,22 @@ impl Adapter {
+@@ -100,7 +106,22 @@ impl Adapter {
              action_handler: Rc::new(ActionHandlerWrapper::new(action_handler)),
              mtm,
          };
@@ -85,7 +89,7 @@ index 86b4b00..f2479e8 100644
      }
  
      /// If and only if the tree has been initialized, call the provided function
-@@ -123,11 +143,12 @@ impl Adapter {
+@@ -123,11 +144,12 @@ impl Adapter {
                  action_handler,
              } => {
                  let tree = Tree::new(update_factory(), *is_view_focused);
@@ -99,7 +103,7 @@ index 86b4b00..f2479e8 100644
                  );
                  let result = context.tree.borrow().state().focus().map(|node| {
                      QueuedEvents::new(Rc::clone(&context), vec![focus_event(node.id())])
-@@ -149,6 +170,7 @@ impl Adapter {
+@@ -149,6 +171,7 @@ impl Adapter {
      /// If a [`QueuedEvents`] instance is returned, the caller must call
      /// [`QueuedEvents::raise`] on it.
      pub fn update_view_focus_state(&mut self, is_focused: bool) -> Option<QueuedEvents> {
@@ -107,7 +111,7 @@ index 86b4b00..f2479e8 100644
          match &mut self.state {
              State::Inactive {
                  is_view_focused, ..
-@@ -171,6 +193,101 @@ impl Adapter {
+@@ -171,6 +194,101 @@ impl Adapter {
          }
      }
  
@@ -209,7 +213,7 @@ index 86b4b00..f2479e8 100644
      fn get_or_init_context<H: ActivationHandler + ?Sized>(
          &mut self,
          activation_handler: &mut H,
-@@ -184,24 +301,22 @@ impl Adapter {
+@@ -184,24 +302,22 @@ impl Adapter {
              } => match activation_handler.request_initial_tree() {
                  Some(initial_state) => {
                      let tree = Tree::new(initial_state, *is_view_focused);
@@ -243,6 +247,52 @@ index 86b4b00..f2479e8 100644
                      );
                      let result = Rc::clone(&placeholder_context);
                      self.state = State::Placeholder {
+@@ -253,6 +369,22 @@ impl Adapter {
+         let tree = context.tree.borrow();
+         let state = tree.state();
+         if let Some(node) = state.focus() {
++            // Rune (vendor/accesskit_macos.patch): a focused node with another process's element
++            // grafted under it (graft.rs) gives that element's focus, or the graft itself.
++            let grafted = node.author_id().filter(|id| crate::graft::graft_of(id).is_some());
++            if let Some(author_id) = grafted.map(str::to_owned) {
++                let platform_node = context.get_or_create_platform_node(node.id());
++                drop(tree);
++                let parent: &AnyObject = &platform_node;
++                if let Some(graft) = crate::graft::under(Some(&author_id), parent) {
++                    let focused = crate::graft::focused(&graft);
++                    if !focused.is_null() {
++                        return focused.cast();
++                    }
++                    return Id::autorelease_return(graft).cast();
++                }
++                return Id::autorelease_return(platform_node) as *mut _;
++            }
+             if can_be_focused(&node) {
+                 return Id::autorelease_return(context.get_or_create_platform_node(node.id()))
+                     as *mut _;
+@@ -288,8 +420,21 @@ impl Adapter {
+         let tree = context.tree.borrow();
+         let state = tree.state();
+         let root = state.root();
++        let screen_point = point;
+         let point = from_ns_point(&view, &root, point);
+         let node = root.node_at_point(point, &filter).unwrap_or(root);
+-        Id::autorelease_return(context.get_or_create_platform_node(node.id())) as *mut _
++        let platform_node = context.get_or_create_platform_node(node.id());
++        // Rune (vendor/accesskit_macos.patch): inside a node with another process's element
++        // grafted under it (graft.rs), the graft hit-tests, outside the tree's borrow.
++        let author_id = node.author_id().map(str::to_owned);
++        drop(tree);
++        let parent: &AnyObject = &platform_node;
++        if let Some(graft) = crate::graft::under(author_id.as_deref(), parent) {
++            let hit = crate::graft::hit_test(&graft, screen_point);
++            if !hit.is_null() {
++                return hit.cast();
++            }
++        }
++        Id::autorelease_return(platform_node) as *mut _
+     }
+ }
 diff --git a/src/context.rs b/src/context.rs
 index fe2f100..5f78bf7 100644
 --- a/src/context.rs
@@ -2139,14 +2189,232 @@ index 445419c..7dc7416 100644
 +    }
 +}
 \ No newline at end of file
+diff --git a/src/graft.rs b/src/graft.rs
+new file mode 100644
+index 0000000..db484fa
+--- /dev/null
++++ b/src/graft.rs
+@@ -0,0 +1,210 @@
++// Rune (vendor/accesskit_macos.patch): another process's accessibility element grafted under a
++// node of AccessKit's tree, by the node's author ID. An app that shows another process's content
++// in part of its window (a browser whose pages draw in an engine process) grafts that content's
++// element, an `NSAccessibilityRemoteUIElement` made from the other process's token, under the
++// node of the part it shows. The node then answers for it:
++//
++// - its `accessibilityChildren` end with the graft;
++// - an `accessibilityHitTest:` that lands on the node asks the graft;
++// - while the node has the focus, the focused element is the graft's.
++//
++// The other process sets the node's element as its own element's parent, so that assistive
++// technology walks back out: the listener hears which element that is each time AppKit reaches
++// the graft through a node whose element it hasn't said yet.
++//
++// The grafts are the thread's that set them, the main thread's, where AppKit asks AccessKit (see
++// subclass.rs): a question on another thread finds none.
++
++use objc2::{
++    msg_send,
++    rc::{Id, WeakId},
++    runtime::AnyObject,
++};
++use objc2_app_kit::{NSAccessibilityLayoutChangedNotification, NSAccessibilityPostNotification};
++use objc2_foundation::NSPoint;
++use std::{cell::RefCell, collections::HashMap, ffi::c_void, ptr::null_mut};
++
++struct Graft {
++    element: Id<AnyObject>,
++    /// The node's element AppKit last reached the graft through, as the listener heard it.
++    parent: Option<WeakId<AnyObject>>,
++}
++
++/// Hears the node's element a graft is under, by the node's author ID: as AppKit first reaches
++/// the graft through it, and again should the node's element change. The element is an
++/// Objective-C object, borrowed for the call. It runs inside AppKit's accessibility calls, so it
++/// must not call back into them: it takes the element's token, or queues the work.
++pub type ParentListener = dyn FnMut(&str, *mut c_void);
++
++thread_local! {
++    static GRAFTS: RefCell<HashMap<String, Graft>> = RefCell::new(HashMap::new());
++    static LISTENER: RefCell<Option<Box<ParentListener>>> = const { RefCell::new(None) };
++}
++
++/// Grafts `element` under the node whose author ID is `author_id`, in every window, in place of
++/// what was there, retaining it; a null `element` takes the graft away. The node's element answers
++/// with it the next time AppKit asks, and, if AppKit reached the graft before, says its layout
++/// changed. The listener hears the parent again once AppKit reaches the new graft.
++///
++/// # Safety
++///
++/// `element` is an Objective-C object, or null.
++pub unsafe fn set(author_id: &str, element: *mut c_void) {
++    let element = unsafe { Id::retain(element.cast::<AnyObject>()) };
++    let was = GRAFTS.with(|g| {
++        let mut g = g.borrow_mut();
++        match element {
++            Some(element) => g.insert(author_id.to_owned(), Graft { element, parent: None }),
++            None => g.remove(author_id),
++        }
++    });
++    // The node the graft was reached through has other children now: assistive technology that
++    // read them reads them again. Outside the grafts' borrow, as AppKit may ask at once.
++    if let Some(parent) = was.and_then(|was| was.parent?.load()) {
++        unsafe { NSAccessibilityPostNotification(&parent, NSAccessibilityLayoutChangedNotification) };
++    }
++}
++
++/// The element grafted under the node `author_id`, autoreleased, or null.
++pub fn grafted(author_id: &str) -> *mut c_void {
++    graft_of(author_id).map_or(null_mut(), |g| Id::autorelease_return(g).cast())
++}
++
++/// The element of the node the graft `author_id` was last reached through, autoreleased, or
++/// null.
++pub fn parent(author_id: &str) -> *mut c_void {
++    GRAFTS
++        .try_with(|g| g.try_borrow().ok()?.get(author_id)?.parent.as_ref()?.load())
++        .ok()
++        .flatten()
++        .map_or(null_mut(), |p| Id::autorelease_return(p).cast())
++}
++
++/// Sets the listener that hears each graft's parent, or, with `None`, none.
++pub fn set_parent_listener(listener: Option<Box<ParentListener>>) {
++    LISTENER.with(|l| *l.borrow_mut() = listener);
++}
++
++pub(crate) fn graft_of(author_id: &str) -> Option<Id<AnyObject>> {
++    GRAFTS
++        .try_with(|g| {
++            g.try_borrow()
++                .ok()?
++                .get(author_id)
++                .map(|g| g.element.clone())
++        })
++        .ok()
++        .flatten()
++}
++
++/// The element grafted under the node `author_id` whose element is `parent`, if any, noting
++/// `parent` as the graft's and telling the listener should it be new.
++pub(crate) fn under(author_id: Option<&str>, parent: &AnyObject) -> Option<Id<AnyObject>> {
++    let author_id = author_id?;
++    let (element, new) = GRAFTS
++        .try_with(|g| {
++            let mut g = g.try_borrow_mut().ok()?;
++            let graft = g.get_mut(author_id)?;
++            let known = graft
++                .parent
++                .as_ref()
++                .and_then(WeakId::load)
++                .is_some_and(|known| std::ptr::eq(Id::as_ptr(&known), parent));
++            if !known {
++                graft.parent = Some(WeakId::from_id(&retained(parent)));
++            }
++            Some((graft.element.clone(), !known))
++        })
++        .ok()
++        .flatten()?;
++    if new {
++        // Outside the graft's borrow: the listener may ask for `parent` or `grafted`.
++        LISTENER
++            .try_with(|l| {
++                if let Ok(mut l) = l.try_borrow_mut() {
++                    if let Some(listener) = l.as_mut() {
++                        listener(author_id, parent as *const AnyObject as *mut c_void);
++                    }
++                }
++            })
++            .ok();
++    }
++    Some(element)
++}
++
++fn retained(object: &AnyObject) -> Id<AnyObject> {
++    // SAFETY: `object` is a live Objective-C object; retaining it again is always sound.
++    unsafe { Id::retain(object as *const AnyObject as *mut AnyObject) }.expect("non-null")
++}
++
++/// The graft's element at `point` (on Cocoa's screen), or null.
++pub(crate) fn hit_test(graft: &AnyObject, point: NSPoint) -> *mut AnyObject {
++    // SAFETY: NSAccessibility's hit test, on the main thread.
++    unsafe { msg_send![graft, accessibilityHitTest: point] }
++}
++
++/// The graft's focused element, or null.
++pub(crate) fn focused(graft: &AnyObject) -> *mut AnyObject {
++    let responds: bool =
++        unsafe { msg_send![graft, respondsToSelector: objc2::sel!(accessibilityFocusedUIElement)] };
++    if !responds {
++        return null_mut();
++    }
++    // SAFETY: NSAccessibility's focused element, on the main thread.
++    unsafe { msg_send![graft, accessibilityFocusedUIElement] }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use objc2::{ClassType, msg_send_id};
++    use objc2_foundation::NSObject;
++    use std::rc::Rc;
++
++    fn object() -> Id<AnyObject> {
++        let o: Id<NSObject> = unsafe { msg_send_id![NSObject::class(), new] };
++        Id::into_super(o)
++    }
++
++    fn ptr(o: &Id<AnyObject>) -> *mut c_void {
++        Id::as_ptr(o) as *mut c_void
++    }
++
++    #[test]
++    fn a_graft_is_kept_by_its_author_id_and_taken_away_with_null() {
++        let element = object();
++        unsafe { set("page-1", ptr(&element)) };
++        assert_eq!(grafted("page-1"), ptr(&element));
++        assert!(grafted("page-2").is_null());
++        unsafe { set("page-1", null_mut()) };
++        assert!(grafted("page-1").is_null());
++    }
++
++    #[test]
++    fn the_listener_hears_a_grafts_parent_once_until_it_changes() {
++        let heard = Rc::new(RefCell::new(Vec::new()));
++        let h = Rc::clone(&heard);
++        set_parent_listener(Some(Box::new(move |key, parent| {
++            h.borrow_mut().push((key.to_owned(), parent));
++        })));
++        let (element, slot, other) = (object(), object(), object());
++        unsafe { set("page-1", ptr(&element)) };
++        assert!(under(Some("page-1"), &slot).is_some());
++        assert!(under(Some("page-1"), &slot).is_some());
++        assert!(under(Some("page-9"), &slot).is_none(), "no graft there");
++        assert!(under(None, &slot).is_none(), "a node without an author ID");
++        assert_eq!(
++            *heard.borrow(),
++            vec![("page-1".to_owned(), ptr(&slot))],
++            "once for the same parent"
++        );
++        assert_eq!(parent("page-1"), ptr(&slot));
++        under(Some("page-1"), &other);
++        assert_eq!(
++            *heard.borrow().last().unwrap(),
++            ("page-1".to_owned(), ptr(&other))
++        );
++        unsafe { set("page-1", null_mut()) };
++        set_parent_listener(None);
++    }
++}
 diff --git a/src/lib.rs b/src/lib.rs
-index 5b79542..fbd7b8b 100644
+index 5b79542..b0a0fb8 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -7,6 +7,7 @@
+@@ -7,6 +7,9 @@
  
  mod context;
  mod filters;
++// Rune (vendor/accesskit_macos.patch): another process's element grafted under a node.
++pub mod graft;
 +mod long_text;
  mod node;
  mod util;
@@ -3102,7 +3370,7 @@ index 0000000..8d2e642
 +    }
 +}
 diff --git a/src/node.rs b/src/node.rs
-index 7be2e59..aac3b94 100644
+index 7be2e59..c58b038 100644
 --- a/src/node.rs
 +++ b/src/node.rs
 @@ -11,7 +11,8 @@
@@ -3470,7 +3738,8 @@ index 7be2e59..aac3b94 100644
 +    }
 +    None
 +}
-+
+ 
+-use crate::{context::Context, filters::filter, util::*};
 +fn table_header<'a>(node: &NodeRef<'a>) -> Option<NodeRef<'a>> {
 +    if !is_table_role(node.role()) {
 +        return None;
@@ -3597,8 +3866,7 @@ index 7be2e59..aac3b94 100644
 +        text.from_utf16_with(range.location.saturating_add(range.length), key),
 +    )
 +}
- 
--use crate::{context::Context, filters::filter, util::*};
++
 +/// Rune: the character at `index` (UTF-16) in a long field's value.
 +fn long_char(text: Text, index: usize, key: u64) -> NSRange {
 +    let at = text.from_utf16_with(index, key);
@@ -4494,10 +4762,33 @@ index 7be2e59..aac3b94 100644
      }
  
      fn resolve<F, T>(&self, f: F) -> Option<T>
-@@ -1365,3 +2276,1332 @@ impl PlatformNode {
-         })
+@@ -1356,12 +2267,1403 @@ impl PlatformNode {
      }
- }
+ 
+     fn children_internal(&self) -> Option<Id<NSArray<PlatformNode>>> {
+-        self.resolve_with_context(|node, _, context| {
++        let (array, author_id) = self.resolve_with_context(|node, _, context| {
+             let platform_nodes = node
+                 .filtered_children(filter)
+                 .map(|child| context.get_or_create_platform_node(child.id()))
+                 .collect::<Vec<Id<PlatformNode>>>();
+-            NSArray::from_vec(platform_nodes)
+-        })
++            (NSArray::from_vec(platform_nodes), node.author_id().map(str::to_owned))
++        })?;
++        // Rune (vendor/accesskit_macos.patch): another process's element grafted under this node
++        // is its last child (graft.rs), asked for outside the tree's borrow.
++        let this: &AnyObject = self;
++        match crate::graft::under(author_id.as_deref(), this) {
++            Some(graft) => unsafe {
++                let with: *mut NSArray<PlatformNode> =
++                    objc2::msg_send![&*array, arrayByAddingObject: &*graft];
++                Some(Id::retain(with).unwrap_or(array))
++            },
++            None => Some(array),
++        }
++    }
++}
 +
 +#[cfg(test)]
 +mod tests {
@@ -5826,7 +6117,58 @@ index 7be2e59..aac3b94 100644
 +        let (em1, er1) = attr_bool_at(&eattr, marked_key, 34);
 +        assert_eq!((em1, er1.location, er1.length), (None, 5, 44));
 +    }
-+}
++
++    // Rune (vendor/accesskit_macos.patch): another process's element grafted under a node by its
++    // author ID is that node's last child, and the graft hears the node's element as its parent.
++    #[test]
++    fn a_grafted_element_is_its_nodes_last_child_and_hears_its_parent() {
++        let mut root = Node::new(Role::Window);
++        root.set_children(vec![NodeId(1), NodeId(3)]);
++        let mut slot = Node::new(Role::Document);
++        slot.set_author_id("graft-slot");
++        slot.set_label("Example page");
++        slot.set_children(vec![NodeId(2)]);
++        let mut inside = Node::new(Role::Button);
++        inside.set_label("Rune's own");
++        let mut other = Node::new(Role::Document);
++        other.set_author_id("graft-other");
++        let (ctx, _) = make_context(TreeUpdate {
++            nodes: vec![(NodeId(0), root), (NodeId(1), slot), (NodeId(2), inside), (NodeId(3), other)],
++            tree: Some(TreeInfo::new(NodeId(0))),
++            tree_id: TreeId::ROOT,
++            focus: NodeId(0),
++        });
++        let element: Id<AnyObject> = {
++            let o: Id<NSObject> = unsafe { msg_send_id![NSObject::class(), new] };
++            Id::into_super(o)
++        };
++        let heard = Rc::new(RefCell::new(Vec::new()));
++        let h = Rc::clone(&heard);
++        crate::graft::set_parent_listener(Some(Box::new(move |key, parent| {
++            h.borrow_mut().push((key.to_owned(), parent as *const AnyObject));
++        })));
++        unsafe { crate::graft::set("graft-slot", Id::as_ptr(&element) as *mut _) };
++
++        let slot = platform_node(&ctx, NodeId(1));
++        let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&slot, accessibilityChildren] };
++        assert_eq!(children.len(), 2, "Rune's own child, then the graft");
++        assert!(std::ptr::eq(&*children.get(1).unwrap(), &*element), "the graft is the last child");
++        let slot_ptr: *const AnyObject = {
++            let s: &AnyObject = &slot;
++            s
++        };
++        assert_eq!(*heard.borrow(), vec![("graft-slot".to_owned(), slot_ptr)]);
++
++        let other = platform_node(&ctx, NodeId(3));
++        let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&other, accessibilityChildren] };
++        assert_eq!(children.len(), 0, "no graft under another node");
++
++        unsafe { crate::graft::set("graft-slot", std::ptr::null_mut()) };
++        let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&slot, accessibilityChildren] };
++        assert_eq!(children.len(), 1, "the graft taken away");
++        crate::graft::set_parent_listener(None);
+     }
+ }
 diff --git a/src/subclass.rs b/src/subclass.rs
 index f4ebc19..4d196e4 100644
 --- a/src/subclass.rs

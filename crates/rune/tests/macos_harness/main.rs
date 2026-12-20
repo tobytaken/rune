@@ -29,6 +29,8 @@ use labels::Label;
 use rune::{Direction, PhysicalKeyCode, Shortcut};
 
 #[cfg(target_os = "macos")]
+mod accessibility_graft_macos;
+#[cfg(target_os = "macos")]
 mod accessibility_macos;
 #[cfg(target_os = "macos")]
 mod default_menu_macos;
@@ -121,6 +123,12 @@ fn main() {
             gui_only: true,
             skip_message: "macos_window_corners: skipped (set RUNE_GUI_TESTS=1 in a GUI session)",
             run: macos_window_corners::main,
+        },
+        Suite {
+            name: "accessibility_graft_macos",
+            gui_only: true,
+            skip_message: "accessibility_graft_macos: skipped (set RUNE_GUI_TESTS=1 in a GUI session)",
+            run: accessibility_graft_macos::main,
         },
         Suite {
             name: "accessibility_macos",

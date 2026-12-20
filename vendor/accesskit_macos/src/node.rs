@@ -2267,13 +2267,24 @@ impl PlatformNode {
     }
 
     fn children_internal(&self) -> Option<Id<NSArray<PlatformNode>>> {
-        self.resolve_with_context(|node, _, context| {
+        let (array, author_id) = self.resolve_with_context(|node, _, context| {
             let platform_nodes = node
                 .filtered_children(filter)
                 .map(|child| context.get_or_create_platform_node(child.id()))
                 .collect::<Vec<Id<PlatformNode>>>();
-            NSArray::from_vec(platform_nodes)
-        })
+            (NSArray::from_vec(platform_nodes), node.author_id().map(str::to_owned))
+        })?;
+        // Rune (vendor/accesskit_macos.patch): another process's element grafted under this node
+        // is its last child (graft.rs), asked for outside the tree's borrow.
+        let this: &AnyObject = self;
+        match crate::graft::under(author_id.as_deref(), this) {
+            Some(graft) => unsafe {
+                let with: *mut NSArray<PlatformNode> =
+                    objc2::msg_send![&*array, arrayByAddingObject: &*graft];
+                Some(Id::retain(with).unwrap_or(array))
+            },
+            None => Some(array),
+        }
     }
 }
 
@@ -3603,5 +3614,56 @@ mod tests {
         assert_eq!(es0, Some(true));
         let (em1, er1) = attr_bool_at(&eattr, marked_key, 34);
         assert_eq!((em1, er1.location, er1.length), (None, 5, 44));
+    }
+
+    // Rune (vendor/accesskit_macos.patch): another process's element grafted under a node by its
+    // author ID is that node's last child, and the graft hears the node's element as its parent.
+    #[test]
+    fn a_grafted_element_is_its_nodes_last_child_and_hears_its_parent() {
+        let mut root = Node::new(Role::Window);
+        root.set_children(vec![NodeId(1), NodeId(3)]);
+        let mut slot = Node::new(Role::Document);
+        slot.set_author_id("graft-slot");
+        slot.set_label("Example page");
+        slot.set_children(vec![NodeId(2)]);
+        let mut inside = Node::new(Role::Button);
+        inside.set_label("Rune's own");
+        let mut other = Node::new(Role::Document);
+        other.set_author_id("graft-other");
+        let (ctx, _) = make_context(TreeUpdate {
+            nodes: vec![(NodeId(0), root), (NodeId(1), slot), (NodeId(2), inside), (NodeId(3), other)],
+            tree: Some(TreeInfo::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(0),
+        });
+        let element: Id<AnyObject> = {
+            let o: Id<NSObject> = unsafe { msg_send_id![NSObject::class(), new] };
+            Id::into_super(o)
+        };
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let h = Rc::clone(&heard);
+        crate::graft::set_parent_listener(Some(Box::new(move |key, parent| {
+            h.borrow_mut().push((key.to_owned(), parent as *const AnyObject));
+        })));
+        unsafe { crate::graft::set("graft-slot", Id::as_ptr(&element) as *mut _) };
+
+        let slot = platform_node(&ctx, NodeId(1));
+        let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&slot, accessibilityChildren] };
+        assert_eq!(children.len(), 2, "Rune's own child, then the graft");
+        assert!(std::ptr::eq(&*children.get(1).unwrap(), &*element), "the graft is the last child");
+        let slot_ptr: *const AnyObject = {
+            let s: &AnyObject = &slot;
+            s
+        };
+        assert_eq!(*heard.borrow(), vec![("graft-slot".to_owned(), slot_ptr)]);
+
+        let other = platform_node(&ctx, NodeId(3));
+        let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&other, accessibilityChildren] };
+        assert_eq!(children.len(), 0, "no graft under another node");
+
+        unsafe { crate::graft::set("graft-slot", std::ptr::null_mut()) };
+        let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&slot, accessibilityChildren] };
+        assert_eq!(children.len(), 1, "the graft taken away");
+        crate::graft::set_parent_listener(None);
     }
 }

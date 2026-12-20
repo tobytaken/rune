@@ -8,6 +8,9 @@ use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize};
 use crate::{KeyPolicy, OverlayInput, OverlayLevel, OverlayOptions, OverlaySupport};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
+#[cfg(feature = "accessibility")]
+#[doc(hidden)]
+pub mod accessibility_graft;
 #[doc(hidden)]
 pub mod appearance;
 pub(crate) mod aspect_ratio;

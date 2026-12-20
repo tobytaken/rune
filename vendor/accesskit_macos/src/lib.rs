@@ -7,6 +7,8 @@
 
 mod context;
 mod filters;
+// Rune (vendor/accesskit_macos.patch): another process's element grafted under a node.
+pub mod graft;
 mod long_text;
 mod node;
 mod util;
