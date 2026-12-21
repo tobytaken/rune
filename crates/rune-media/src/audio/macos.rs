@@ -97,7 +97,7 @@ unsafe extern "C" fn output_callback(
     if in_user_data.is_null() || in_buffer.is_null() {
         return;
     }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: `in_user_data` stays valid until `AudioQueueDispose` completes in `Drop`.
         let pool = unsafe { &*(in_user_data.cast::<Pool>()) };
         if pool.stopping.load(Ordering::Acquire) {

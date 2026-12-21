@@ -64,7 +64,7 @@ impl AspectRatio {
             let ratio = self.ratio.clone();
             let weak = Weak::from_retained(window);
             let block = block2::RcBlock::new(move |_: NonNull<NSNotification>| {
-                drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                drop(rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if let (Some(r), Some(win)) = (ratio.get(), weak.load()) {
                         apply_native(&win, Some(r));
                     }

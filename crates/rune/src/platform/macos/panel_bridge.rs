@@ -66,9 +66,11 @@ fn base(object: &AnyObject) -> &'static AnyClass {
     unreachable!("Rune's forwards only run on classes it installed them into")
 }
 
+/// The forwards are `extern "C-unwind"`: an Objective-C exception that what they forward to throws
+/// goes on to their caller, where an `extern "C"` function would abort the process.
 macro_rules! forward {
     ($name:ident, $ordinary_only:expr, ($($arg:ident: $ty:ty),*) -> $ret:ty, $($message:tt)+) => {
-        extern "C" fn $name(window: &AnyObject, _: Sel $(, $arg: $ty)*) -> $ret {
+        extern "C-unwind" fn $name(window: &AnyObject, _: Sel $(, $arg: $ty)*) -> $ret {
             // SAFETY: runs as an ObjC IMP on `window`; `panel(...)` returns a live `NSPanel` owned by `Panel`
             // while bridged, and `base(window)` is the original superclass matching this selector's signature.
             unsafe { match panel(window, $ordinary_only) {
@@ -93,7 +95,7 @@ forward!(frame, true, () -> NSRect, frame);
 forward!(key, true, () -> Bool, isKeyWindow);
 forward!(live_resize, true, () -> Bool, inLiveResize);
 /// The title also stays on the source, where winit's `title()` reads it back.
-extern "C" fn set_title(window: &AnyObject, _: Sel, title: *mut AnyObject) {
+extern "C-unwind" fn set_title(window: &AnyObject, _: Sel, title: *mut AnyObject) {
     // SAFETY: runs as the `setTitle:` IMP on `window`; `panel(...)` returns a live `NSPanel` while bridged,
     // `title` is the `NSString` argument from AppKit, and `base(window)` is the original superclass.
     unsafe {
@@ -109,13 +111,13 @@ extern "C" fn set_title(window: &AnyObject, _: Sel, title: *mut AnyObject) {
 macro_rules! gated {
     ($name:ident, $from:ident, ($($arg:ident: $ty:ty),*), $arm:literal, $x86:literal, $($message:tt)+) => {
         #[unsafe(naked)]
-        extern "C" fn $name(_: &AnyObject, _: Sel $(, _: $ty)*) {
+        extern "C-unwind" fn $name(_: &AnyObject, _: Sel $(, _: $ty)*) {
             #[cfg(target_arch = "aarch64")]
             core::arch::naked_asm!($arm, "b {}", sym $from);
             #[cfg(target_arch = "x86_64")]
             core::arch::naked_asm!($x86, "jmp {}", sym $from);
         }
-        extern "C" fn $from(window: &AnyObject, _: Sel $(, $arg: $ty)*, caller: usize) {
+        extern "C-unwind" fn $from(window: &AnyObject, _: Sel $(, $arg: $ty)*, caller: usize) {
             // SAFETY: invoked from the naked trampoline with the IMP's `window` and arguments; `panel(...)`
             // returns a live `NSPanel` while bridged, and `base(window)` is the original superclass.
             unsafe { match panel(window, true).filter(|_| from_rune(caller)) {
@@ -141,14 +143,14 @@ gated!(perform_window_drag, perform_window_drag_from, (event: *mut AnyObject), "
 /// pull it out of the panel. So only Rune and winit get the moved view (`from_rune`);
 /// everyone else sees the source's real, empty content.
 #[unsafe(naked)]
-extern "C" fn content_view(_window: &AnyObject, _selector: Sel) -> *mut AnyObject {
+extern "C-unwind" fn content_view(_window: &AnyObject, _selector: Sel) -> *mut AnyObject {
     // objc_msgSend tail-calls the IMP, so the return address still points into the sender.
     #[cfg(target_arch = "aarch64")]
     core::arch::naked_asm!("mov x2, x30", "b {}", sym content_view_from);
     #[cfg(target_arch = "x86_64")]
     core::arch::naked_asm!("mov rdx, [rsp]", "jmp {}", sym content_view_from);
 }
-extern "C" fn content_view_from(window: &AnyObject, _: Sel, caller: usize) -> *mut AnyObject {
+extern "C-unwind" fn content_view_from(window: &AnyObject, _: Sel, caller: usize) -> *mut AnyObject {
     if let Some(source) = source(window) && from_rune(caller) { return source.view as *mut AnyObject; }
     // SAFETY: `window` is the live ObjC receiver and `base(window)` is its original superclass implementing `contentView`.
     unsafe { msg_send![super(window, base(window)), contentView] }
@@ -182,7 +184,7 @@ fn from_rune(caller: usize) -> bool {
     }).iter().any(|(start, end)| (*start..*end).contains(&caller))
 }
 
-extern "C" fn hit_test(view: &AnyObject, _: Sel, point: NSPoint) -> *mut AnyObject {
+extern "C-unwind" fn hit_test(view: &AnyObject, _: Sel, point: NSPoint) -> *mut AnyObject {
     let state = VIEWS.try_with(|views| views.borrow().get(&(view as *const _ as usize)).cloned()).ok().flatten();
     // SAFETY: runs as the `hitTest:` IMP on a live `NSView` on the main thread; all selectors match
     // `NSView`'s ObjC signatures and `base(view)` is the original superclass.

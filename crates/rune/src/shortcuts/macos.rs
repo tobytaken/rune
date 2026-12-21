@@ -110,7 +110,7 @@ unsafe extern "C" fn activated(_: Ref, event: Ref, data: Ref) -> i32 {
         let context = &*data.cast::<Context>();
         if !context.keys.borrow().contains_key(&ShortcutId(id.id)) { return NOT_HANDLED; }
         // Never unwind across Carbon. Application handlers themselves run later, in Rune.
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (context.sink)(ShortcutId(id.id), phase, None))).ok();
+        rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| (context.sink)(ShortcutId(id.id), phase, None))).ok();
         0
     }
 }
@@ -124,7 +124,7 @@ fn dispatch_ns_event(state: &DoubleTapState, event: NonNull<NSEvent>) {
         event.modifierFlags().0 as u64,
         event.timestamp(),
     );
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         state.handle_event(event_type, key_code, flags, timestamp);
     })).ok();
 }
@@ -153,18 +153,18 @@ impl Native {
         // so intervening keys in other apps cancel when permission is granted.
         for mask in [NSEventMask::FlagsChanged, NSEventMask::KeyDown] {
             let state = self.double_taps.clone();
-            let block = block2::RcBlock::new(move |event: NonNull<NSEvent>| {
+            let block = block2::RcBlock::new(rune_core::unwind::contained(move |event: NonNull<NSEvent>| {
                 dispatch_ns_event(&state, event);
-            });
+            }));
             if let Some(token) = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &block) {
                 tokens.push(token);
             }
         }
         let local_state = self.double_taps.clone();
-        let local_block = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+        let local_block = block2::RcBlock::new(rune_core::unwind::contained_monitor(move |event: NonNull<NSEvent>| -> *mut NSEvent {
             dispatch_ns_event(&local_state, event);
             event.as_ptr()
-        });
+        }));
         let local_mask = NSEventMask::FlagsChanged | NSEventMask::KeyDown;
         // SAFETY: `local_block` returns the live incoming `event` pointer; returned token is
         // retained and removed in `Monitors::drop`.

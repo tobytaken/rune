@@ -53,7 +53,7 @@ extern "C" fn perform(this: *mut AnyObject, selector: Sel, _sender: *mut AnyObje
     // SAFETY: AppKit sends menu actions on the main thread to a live WinitView.
     let view = unsafe { &*(this as *const NSView) };
     // SAFETY: `view` is a live `WinitView` on the main thread.
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { hand_over(view, &key) })).is_err() {
+    if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { hand_over(view, &key) })).is_err() {
         eprintln!("rune: menu: a responder item's action panicked");
     }
 }

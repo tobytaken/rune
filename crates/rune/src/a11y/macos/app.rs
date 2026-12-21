@@ -183,7 +183,7 @@ unsafe fn call_orig_attr_names(this: *mut AnyObject, slot: &OrigSlot) -> *mut An
             }
             // SAFETY: `addr` is the original IMP for `-(NSArray *)accessibilityAttributeNames`.
             let imp = unsafe {
-                std::mem::transmute::<usize, unsafe extern "C" fn(*mut AnyObject, Sel) -> *mut AnyObject>(addr)
+                std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut AnyObject, Sel) -> *mut AnyObject>(addr)
             };
             // SAFETY: `this` is a valid ObjC object and `imp` matches the selector ABI.
             unsafe { imp(this, sel!(accessibilityAttributeNames)) }
@@ -214,7 +214,7 @@ unsafe fn call_orig_is_settable(
             let imp = unsafe {
                 std::mem::transmute::<
                     usize,
-                    unsafe extern "C" fn(*mut AnyObject, Sel, *mut AnyObject) -> Bool,
+                    unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> Bool,
                 >(addr)
             };
             // SAFETY: `this` and `attribute` are passed verbatim from AppKit with matching ABI.
@@ -246,7 +246,7 @@ unsafe fn call_orig_attr_value(
             let imp = unsafe {
                 std::mem::transmute::<
                     usize,
-                    unsafe extern "C" fn(*mut AnyObject, Sel, *mut AnyObject) -> *mut AnyObject,
+                    unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> *mut AnyObject,
                 >(addr)
             };
             // SAFETY: `this` and `attribute` are passed verbatim from AppKit with matching ABI.
@@ -279,7 +279,7 @@ unsafe fn call_orig_set_value(
             let imp = unsafe {
                 std::mem::transmute::<
                     usize,
-                    unsafe extern "C" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject),
+                    unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject),
                 >(addr)
             };
             // SAFETY: `this`, `value`, and `attribute` match the selector ABI.
@@ -420,7 +420,7 @@ pub(super) unsafe fn install_on_object(
                 |orig| {
                     let block = block2::RcBlock::new(
                         move |this: *mut AnyObject, attribute: *mut AnyObject| -> Bool {
-                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 // SAFETY: `attribute` is passed by AppKit as an ObjC object or nil.
                                 if classify_attr(attribute).is_some() {
                                     return Bool::YES;
@@ -442,7 +442,7 @@ pub(super) unsafe fn install_on_object(
         let attr_names_orig = unsafe {
             install_selector(class, sel!(accessibilityAttributeNames), c"@@:", |orig| {
                 let block = block2::RcBlock::new(move |this: *mut AnyObject| -> *mut AnyObject {
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         // SAFETY: `this` is passed by AppKit for `accessibilityAttributeNames`.
                         let base = call_orig_attr_names(this, &orig);
                         let manual = ns_string!("AXManualAccessibility");
@@ -480,7 +480,7 @@ pub(super) unsafe fn install_on_object(
             install_selector(class, sel!(accessibilityAttributeValue:), c"@@:@", |orig| {
                 let block = block2::RcBlock::new(
                     move |this: *mut AnyObject, attribute: *mut AnyObject| -> *mut AnyObject {
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             // SAFETY: `attribute` is passed by AppKit as an ObjC object or nil.
                             if let Some(attr) = classify_attr(attribute) {
                                 let num = NSNumber::new_bool(val_registry.attr_value(attr));
@@ -509,7 +509,7 @@ pub(super) unsafe fn install_on_object(
                 |orig| {
                     let block = block2::RcBlock::new(
                         move |this: *mut AnyObject, value: *mut AnyObject, attribute: *mut AnyObject| {
-                            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 // SAFETY: `attribute` is passed by AppKit as an ObjC object or nil.
                                 if let Some(attr) = classify_attr(attribute) {
                                     // SAFETY: `value` is passed by AppKit as an ObjC object or nil.

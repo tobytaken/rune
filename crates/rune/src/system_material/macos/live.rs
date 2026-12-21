@@ -36,7 +36,7 @@ impl Drop for Transaction {
 pub(in crate::system_material) fn watch_live_end(window: &AnyObject, layer: &Retained<AnyObject>, flag: Rc<Cell<PresentFlag>>) -> Option<Retained<AnyObject>> {
     let center = AnyClass::get(c"NSNotificationCenter")?;
     let weak = objc2::rc::Weak::from_retained(layer);
-    let block = block2::RcBlock::new(move |_: *mut AnyObject| {
+    let block = block2::RcBlock::new(rune_core::unwind::contained(move |_: *mut AnyObject| {
         let mut f = flag.get();
         let change = f.live(false);
         flag.set(f);
@@ -44,7 +44,7 @@ pub(in crate::system_material) fn watch_live_end(window: &AnyObject, layer: &Ret
             // SAFETY: a live CAMetalLayer on the main thread.
             unsafe { let _: () = msg_send![&*layer, setPresentsWithTransaction: Bool::new(on)]; }
         }
-    });
+    }));
     let name = objc2_foundation::NSString::from_str("NSWindowDidEndLiveResizeNotification");
     // SAFETY: main thread; `Materials::drop` removes the returned observer token.
     unsafe {

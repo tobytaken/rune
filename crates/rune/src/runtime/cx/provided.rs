@@ -188,7 +188,7 @@ impl<S> Cx<S> {
         let next = ScopeNode::push(prev_core.clone(), value);
         self.core.provided = Some(next.clone());
         let guard = enter_scope(next);
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(self)));
+        let result = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| build(self)));
         self.core.provided = prev_core;
         drop(guard);
         match result {

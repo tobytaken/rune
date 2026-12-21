@@ -6,7 +6,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{CStr, c_void};
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::AssertUnwindSafe;
 use std::rc::{Rc, Weak as RcWeak};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,6 +17,7 @@ use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, Sel};
 use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{NSView, NSWindow};
 use objc2_foundation::{NSObject, NSString};
+use rune_core::unwind::catch_unwind;
 
 use super::super::focus::{FocusInbox, PlatformFocusEvent, ResponderCommand};
 use super::super::{NativeViewId, NativeViewInner};

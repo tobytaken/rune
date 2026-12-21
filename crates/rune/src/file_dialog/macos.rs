@@ -563,11 +563,11 @@ pub(super) mod live {
                     return;
                 };
                 let accepted = response == NSModalResponseOK;
-                let paths = if accepted {
-                    collect_paths(&panel)
-                } else {
-                    Vec::new()
-                };
+                // The app waits for an answer, whatever AppKit throws.
+                let paths = rune_core::unwind::catch_exception(std::panic::AssertUnwindSafe(|| {
+                    if accepted { collect_paths(&panel) } else { Vec::new() }
+                }));
+                let (accepted, paths) = paths.map_or((false, Vec::new()), |paths| (accepted, paths));
                 drop(panel);
                 complete_slot(&slot, outcome_from_response(accepted, multiple, paths));
             });
@@ -596,17 +596,13 @@ pub(super) mod live {
                     return;
                 };
                 let accepted = response == NSModalResponseOK;
-                let path = if accepted {
-                    panel
-                        .URL()
-                        .and_then(|u| u.path())
-                        .map(|p| PathBuf::from(p.to_string()))
-                } else {
-                    None
-                };
-                let selected = accessory
-                    .as_ref()
-                    .map_or(-1, |acc| acc.popup.indexOfSelectedItem());
+                // As above.
+                let chosen = rune_core::unwind::catch_exception(std::panic::AssertUnwindSafe(|| {
+                    let url = if accepted { panel.URL() } else { None };
+                    let path = url.and_then(|u| u.path()).map(|p| PathBuf::from(p.to_string()));
+                    (path, accessory.as_ref().map_or(-1, |acc| acc.popup.indexOfSelectedItem()))
+                }));
+                let (accepted, (path, selected)) = chosen.map_or((false, (None, -1)), |chosen| (accepted, chosen));
                 drop(accessory);
                 drop(panel);
                 complete_slot(

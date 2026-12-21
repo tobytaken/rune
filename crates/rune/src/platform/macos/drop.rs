@@ -320,7 +320,7 @@ fn contained<T>(refused: T, body: impl FnOnce() -> T) -> T {
 }
 
 fn contained_named<T>(what: &str, refused: T, body: impl FnOnce() -> T) -> T {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or_else(|_| {
+    rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or_else(|_| {
         eprintln!("rune: {what} panicked");
         refused
     })

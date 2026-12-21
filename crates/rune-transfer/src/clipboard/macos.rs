@@ -471,7 +471,7 @@ pub(crate) mod test_pasteboard {
     pub(crate) fn available() -> bool {
         static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *AVAILABLE.get_or_init(|| {
-            let probe = std::panic::catch_unwind(|| {
+            let probe = rune_core::unwind::catch_unwind(|| {
                 let Some(pb) = create() else {
                     return false;
                 };

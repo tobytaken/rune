@@ -268,14 +268,14 @@ impl Panel {
             | NSEventMask::OtherMouseDragged;
         let mask = movement | NSEventMask::LeftMouseDown | NSEventMask::LeftMouseUp;
         let (pointer, panel, wake) = (self.pointer.clone(), self.panel.clone(), self.wake.clone());
-        let global = block2::RcBlock::new(move |event: NonNull<NSEvent>| {
+        let global = block2::RcBlock::new(rune_core::unwind::contained(move |event: NonNull<NSEvent>| {
             // SAFETY: AppKit passes a live `NSEvent` for the monitor callback on the main thread.
             pointer.trace(&panel, "global", Some(unsafe { event.as_ref() }));
             pointer.reapply_cursor(&panel);
             if let Some(wake) = &wake { wake(); }
-        });
+        }));
         let (pointer, panel, wake) = (self.pointer.clone(), self.panel.clone(), self.wake.clone());
-        let local = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+        let local = block2::RcBlock::new(rune_core::unwind::contained_monitor(move |event: NonNull<NSEvent>| -> *mut NSEvent {
             // SAFETY: AppKit passes a live `NSEvent` for the monitor callback on the main thread.
             let ev = unsafe { event.as_ref() };
             pointer.trace(&panel, "local", Some(ev));
@@ -296,7 +296,7 @@ impl Panel {
             }
             if let Some(wake) = &wake { wake(); }
             event.as_ptr()
-        });
+        }));
         let mut tokens = Vec::with_capacity(2);
         tokens.extend(NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &global));
         // SAFETY: `local` returns the live incoming `event` pointer; AppKit copies the block and

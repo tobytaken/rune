@@ -227,14 +227,14 @@ impl PromisedFile {
         };
 
         let mut running_guard = RunningGuard { inner: &self.inner, settled: false };
-        let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| write(dest))) {
+        let result = match rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| write(dest))) {
             Ok(res) => res,
             Err(_) => Err(io::Error::other("promised file writer panicked")),
         };
 
         if let Err(ref err) = result
             && let Some(cb) = on_error
-            && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb(err))).is_err()
+            && rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| cb(err))).is_err()
         {
             eprintln!("rune: promised file error callback panicked");
         }

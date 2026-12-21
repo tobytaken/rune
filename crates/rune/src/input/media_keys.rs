@@ -144,7 +144,7 @@ mod macos {
             let seen = events.clone();
             let handler = block2::RcBlock::new(move |event: *mut NSEvent| -> *mut NSEvent {
                 // A panic passes the event on instead of unwinding into AppKit.
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| filter(&view, &seen, &wake, event)))
+                rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| filter(&view, &seen, &wake, event)))
                     .unwrap_or_else(|_| {
                         eprintln!("rune: media key monitor panicked");
                         event

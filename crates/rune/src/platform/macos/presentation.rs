@@ -85,7 +85,7 @@ fn fade(panel: &Retained<NSPanel>, presence: &Rc<Cell<Presence>>, alpha: f64, ov
         let (panel, presence) = (panel.clone(), presence.clone());
         let done = block2::RcBlock::new(move || {
             let effects = step(&presence, Event::FadeEnded { fence });
-            carry_out(&panel, &presence, effects);
+            rune_core::unwind::catch_exception(std::panic::AssertUnwindSafe(|| carry_out(&panel, &presence, effects))).ok();
         });
         current.setCompletionHandler(Some(&*done));
     }

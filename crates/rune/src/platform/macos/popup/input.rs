@@ -475,7 +475,7 @@ impl MacPopupMonitors {
 
         let local_mailbox = mailbox.clone();
         let local_block = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
-            let consumed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let consumed = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let Some(mtm) = MainThreadMarker::new() else {
                     return false;
                 };
@@ -493,7 +493,7 @@ impl MacPopupMonitors {
         });
 
         let global_block = block2::RcBlock::new(move |_event: NonNull<NSEvent>| {
-            drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+            drop(rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(
                 || {
                     let mut mb = mailbox.borrow_mut();
                     if mb.has_live_panels() {
@@ -550,7 +550,7 @@ impl ParentWindowObservers {
         {
             let mb = mailbox.clone();
             let block = block2::RcBlock::new(move |_: NonNull<NSNotification>| {
-                drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                drop(rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(
                     || {
                         let mut guard = mb.borrow_mut();
                         if guard.has_live_panels() {
@@ -581,7 +581,7 @@ impl ParentWindowObservers {
         {
             let mb = mailbox.clone();
             let block = block2::RcBlock::new(move |_: NonNull<NSNotification>| {
-                drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                drop(rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(
                     || {
                         let mut guard = mb.borrow_mut();
                         if guard.has_live_panels() {
@@ -610,7 +610,7 @@ impl ParentWindowObservers {
         {
             let weak_parent = Weak::from_retained(parent);
             let block = block2::RcBlock::new(move |_: NonNull<NSNotification>| {
-                drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                drop(rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(
                     || {
                         let Some(win) = weak_parent.load() else {
                             return;

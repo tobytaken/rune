@@ -160,7 +160,7 @@ impl PipDelegate {
         }
         let Some(clip) = ivars.clip.upgrade() else { return };
         let slot = Arc::clone(&ivars.slot);
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || f(&clip, &slot))) {
+        match rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(move || f(&clip, &slot))) {
             Ok(()) | Err(_) => {}
         }
     }

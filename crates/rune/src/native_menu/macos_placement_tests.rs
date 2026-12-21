@@ -108,7 +108,67 @@ fn macos_items_go_before_the_macs_own_and_stand_in_for_standard_items_on_main(mt
     app.setMainMenu(None);
 }
 
+#[test]
+fn macos_items_appkit_took_out_leave_the_next_set_its_own() { crate::testing::on_main(); }
+
+/// AppKit edits the Edit menu itself: where Apple Intelligence is on, it takes a Writing Tools
+/// submenu out as the app finishes launching and as the main menu is set
+/// (`-[NSApplication _updateLegacyWritingToolsItemsInEditMenu:]`), and `-[NSMenu removeItem:]`
+/// throws for an item that's gone.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn macos_items_appkit_took_out_leave_the_next_set_its_own_on_main(mtm: objc2::MainThreadMarker) {
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSMenu};
+
+    let _labels = crate::labels::test_lock();
+    crate::set_labels(|_| None);
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    app.setMainMenu(None);
+    default_macos::add_standard(&app);
+
+    let nothing = |_: &mut (), _: &mut Tx| {};
+    let descriptions = || -> Vec<_> {
+        let items: Vec<MenuItem<()>> = vec![
+            MenuItem::separator().menu("Edit").after("selectAll:"),
+            MenuItem::with_action("Copy Link", nothing).menu("Edit").after("selectAll:"),
+            MenuItem::separator().menu("Edit").after("selectAll:"),
+            MenuItem::writing_tools().menu("Edit").after("selectAll:"),
+            MenuItem::with_action("New Tab", nothing).menu("File"),
+        ];
+        let mut actions = Vec::new();
+        items.into_iter().map(|i| i.split(&mut actions)).collect()
+    };
+    let mut native = macos::Native::new().unwrap();
+    native.set(&descriptions(), Arc::new(|_: &str| {})).unwrap();
+
+    let root = app.mainMenu().expect("the menu bar");
+    let top = |name: &str| -> Retained<NSMenu> {
+        (0..root.numberOfItems()).filter_map(|i| root.itemAtIndex(i)).find(|i| default_macos::name(i) == name).and_then(|i| i.submenu()).unwrap_or_else(|| panic!("{name}"))
+    };
+    let titled = |menu: &NSMenu, title: &str| (0..menu.numberOfItems()).filter(|&i| menu.itemAtIndex(i).is_some_and(|i| i.title().to_string() == title)).count();
+    // AppKit's own update, where this Mac has it, then one this test takes out on any Mac.
+    app.setMainMenu(None);
+    app.setMainMenu(Some(&root));
+    let edit = top("Edit");
+    let copy_link = (0..edit.numberOfItems()).filter_map(|i| edit.itemAtIndex(i)).find(|i| i.title().to_string() == "Copy Link").expect("Copy Link");
+    edit.removeItem(&copy_link);
+
+    native.set(&descriptions(), Arc::new(|_: &str| {})).unwrap();
+    assert_eq!((titled(&edit, "Copy Link"), titled(&top("File"), "New Tab")), (1, 1), "each of the app's items once");
+    assert!(titled(&edit, "Writing Tools") <= 1);
+
+    // And once more as the items leave.
+    let copy_link = (0..edit.numberOfItems()).filter_map(|i| edit.itemAtIndex(i)).find(|i| i.title().to_string() == "Copy Link").expect("Copy Link");
+    edit.removeItem(&copy_link);
+    drop(native);
+    assert_eq!(titled(&edit, "Copy Link"), 0);
+    app.setMainMenu(None);
+}
+
 #[cfg(target_os = "macos")]
 crate::testing::register_main_thread_tests! {
     macos_items_go_before_the_macs_own_and_stand_in_for_standard_items => macos_items_go_before_the_macs_own_and_stand_in_for_standard_items_on_main,
+    macos_items_appkit_took_out_leave_the_next_set_its_own => macos_items_appkit_took_out_leave_the_next_set_its_own_on_main,
 }

@@ -32,6 +32,8 @@ pub mod theme;
 pub mod time;
 pub mod tok;
 pub mod tracked;
+#[doc(hidden)]
+pub mod unwind;
 pub mod vector;
 
 pub use back_gesture::{BackGestureEvent, BackSwipeEdge};

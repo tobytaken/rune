@@ -45,7 +45,7 @@ define_class!(
             _provider: &NSFilePromiseProvider,
             _file_type: &NSString,
         ) -> Retained<NSString> {
-            let name = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let name = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 self.ivars().promise.name().to_owned()
             }))
             .unwrap_or_else(|_| "file".to_owned());
@@ -64,7 +64,7 @@ define_class!(
                 completion_handler.call((Retained::as_ptr(&err) as *mut NSError,));
                 return;
             }
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let result = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let path = url.to_file_path().ok_or_else(|| {
                     std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,

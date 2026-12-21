@@ -333,7 +333,7 @@ mod native {
         handler: impl Fn() + 'static,
     ) -> Option<Retained<AnyObject>> {
         let block = block2::RcBlock::new(move |_: *mut AnyObject| {
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&handler)).is_err() {
+            if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(&handler)).is_err() {
                 eprintln!("rune: display link notification callback panicked");
             }
         });

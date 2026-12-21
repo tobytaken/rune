@@ -283,7 +283,7 @@ fn arm_dismiss_monitor(dismissed: DismissedAnchor) {
         }
         let handler = block2::RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
             let raw = event.as_ptr();
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 // SAFETY: AppKit passes a live `NSEvent` pointer to the local monitor on main.
                 let ev = unsafe { event.as_ref() };
                 if on_local_left_mouse_down(ev) { std::ptr::null_mut() } else { raw }
@@ -345,7 +345,7 @@ define_class!(
     impl Target {
         #[unsafe(method(runePopupPick:))]
         fn pick(&self, sender: &NSMenuItem) {
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let tag = sender.tag();
                 if let Some(id) = usize::try_from(tag).ok().and_then(|i| self.ivars().ids.get(i)) {
                     *self.ivars().picked.borrow_mut() = Some(id.clone());

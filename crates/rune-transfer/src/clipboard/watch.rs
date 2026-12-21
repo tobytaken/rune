@@ -6,10 +6,11 @@
 //! When the first subscriber registers, the platform backend starts lazily; when the last
 //! [`ClipboardSubscription`] drops, it stops cleanly.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use rune_core::unwind::catch_unwind;
 use rustc_hash::FxHashMap;
 
 use super::lock;

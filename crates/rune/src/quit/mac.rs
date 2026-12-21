@@ -113,7 +113,7 @@ fn current_quit_reason() -> QuitReason {
 /// `-applicationShouldTerminate:`. A panic answers `NSTerminateNow`, as an app without the hook
 /// would, instead of unwinding into AppKit.
 extern "C" fn should_terminate(_: *mut AnyObject, _: Sel, _: *mut AnyObject) -> usize {
-    std::panic::catch_unwind(terminate_reply).unwrap_or_else(|_| {
+    rune_core::unwind::catch_unwind(terminate_reply).unwrap_or_else(|_| {
         eprintln!("rune: quit request panicked");
         TERMINATE_NOW
     })
@@ -210,7 +210,7 @@ fn schedule_reply() {
         if ran.replace(true) {
             return;
         }
-        flush_reply();
+        rune_core::unwind::catch_exception(flush_reply).ok();
     });
     // SAFETY: called on the main thread; `CFRunLoopGetMain()` and `kCFRunLoopCommonModes` are
     // valid for the process lifetime, and `CFRunLoopPerformBlock` copies `block`.

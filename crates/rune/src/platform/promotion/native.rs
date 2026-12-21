@@ -94,7 +94,7 @@ define_class!(
                     (timestamp, target_timestamp, duration)
                 }
             };
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 (self.ivars().on_tick)(timestamp, target_timestamp, duration);
             }))
             .is_err()

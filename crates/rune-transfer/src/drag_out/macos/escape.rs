@@ -162,7 +162,7 @@ fn on_escape_detected(event_time: Option<u64>) {
 pub(super) fn install_escape_monitor() -> EscapeMonitor {
     let local = block2::RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
         let raw = event.as_ptr();
-        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // SAFETY: AppKit passes a live `NSEvent` pointer to the local monitor on main.
             let ev = unsafe { event.as_ref() };
             if is_escape_key_down(ev) {

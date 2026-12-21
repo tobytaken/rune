@@ -241,7 +241,7 @@ impl ButtonTarget {
 }
 
 fn dispatch_event(on_event: &Handler, event: TrayEvent) {
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| on_event(event))).is_err() {
+    if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| on_event(event))).is_err() {
         eprintln!("rune: tray callback panicked");
     }
 }

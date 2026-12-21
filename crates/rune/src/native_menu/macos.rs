@@ -23,7 +23,7 @@ define_class!(
         #[unsafe(method(runeMenuAction:))]
         fn perform(&self, _sender: &NSMenuItem) {
             let Action { id, enabled, keys_first, sink } = self.ivars();
-            if *enabled && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if *enabled && rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let (id, sink) = (id.clone(), sink.clone());
                 let run: Arc<dyn Fn() + Send + Sync> = Arc::new(move || sink(&id));
                 if !*keys_first || !super::standard_macos::defer_key(run.clone()) { run(); }
@@ -48,7 +48,7 @@ unsafe extern "C" {
 /// `-applicationDockMenu:`. The menu goes back autoreleased, so replacing `DOCK` or `JUMP` while
 /// AppKit still reads it can't free it; a panic or a thread already tearing down answers nil.
 extern "C" fn dock_menu(_: *mut AnyObject, _: Sel, _: *mut AnyObject) -> *mut AnyObject {
-    std::panic::catch_unwind(|| {
+    rune_core::unwind::catch_unwind(|| {
         let dock = DOCK.try_with(|slot| slot.try_borrow().ok().and_then(|s| s.clone())).ok().flatten();
         let menu = dock.or_else(|| {
             JUMP.try_with(|slot| slot.try_borrow().ok().and_then(|s| s.as_ref().map(|(m, _)| m.clone()))).ok().flatten()
@@ -151,11 +151,15 @@ impl Native {
     }
     fn clear(&mut self) {
         self.repeats = None;
-        for (menu, item) in self.entries.drain(..) {
+        // One at a time, so an exception leaves the rest for the next `set` to take out.
+        while let Some((menu, item)) = self.entries.pop() {
             // SAFETY: AppKit's target is non-retaining. Clear targets recursively through any
             // nested submenus before releasing our targets, even if a currently tracking menu
-            // keeps removed items alive.
-            unsafe { clear_item_targets(&item); menu.removeItem(&item); }
+            // keeps removed items alive. AppKit takes items out itself (a Writing Tools submenu
+            // out of the Edit menu, as the app launches and as the main menu is set), and
+            // `removeItem:` throws for an item that's gone.
+            unsafe { clear_item_targets(&item); }
+            if menu.indexOfItem(&item) >= 0 { menu.removeItem(&item); }
         }
         // A menu the standard items joined stays for them.
         for (root, top) in self.tops.drain(..) { super::default_macos::remove_top_if_empty(&root, &top); }

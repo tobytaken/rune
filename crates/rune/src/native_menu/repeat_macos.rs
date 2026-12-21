@@ -25,7 +25,7 @@ impl Monitor {
         if items.is_empty() { return None; }
         let _mtm = MainThreadMarker::new()?;
         let block = block2::RcBlock::new(move |event: *mut NSEvent| -> *mut NSEvent {
-            let handled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let handled = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 // SAFETY: AppKit supplies a live event for this main-thread callback.
                 unsafe { event.as_ref() }.is_some_and(|event| forward(&items, event))
             })).unwrap_or(false);

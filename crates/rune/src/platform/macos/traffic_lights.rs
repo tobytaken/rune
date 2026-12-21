@@ -177,9 +177,9 @@ unsafe fn hold_object(object: &AnyObject) {
             let call = original.clone();
             let block = block2::RcBlock::new(move |this: *mut AnyObject| {
                 // `call` holds the original `-(void)layout` IMP replaced on `class`.
-                let imp: unsafe extern "C" fn(*mut AnyObject, Sel) = std::mem::transmute(call.load(Ordering::Acquire));
+                let imp: unsafe extern "C-unwind" fn(*mut AnyObject, Sel) = std::mem::transmute(call.load(Ordering::Acquire));
                 imp(this, sel!(layout));
-                after_layout(this);
+                rune_core::unwind::catch_exception(std::panic::AssertUnwindSafe(|| after_layout(this))).ok();
             });
             let imp = imp_implementationWithBlock(block2::RcBlock::as_ptr(&block).cast());
             if imp.is_null() {
@@ -194,7 +194,7 @@ unsafe fn hold_object(object: &AnyObject) {
                 // `this` is a live instance of `class` and `parent` implements `-layout`.
                 if !this.is_null() {
                     let _: () = msg_send![super(&*this, parent), layout];
-                    after_layout(this);
+                    rune_core::unwind::catch_exception(std::panic::AssertUnwindSafe(|| after_layout(this))).ok();
                 }
             });
             let imp = imp_implementationWithBlock(block2::RcBlock::as_ptr(&block).cast());

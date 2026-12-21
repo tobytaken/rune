@@ -13,13 +13,16 @@ use objc2_foundation::MainThreadMarker;
 use super::app_state::ApplicationDelegate;
 use crate::event::{DeviceEvent, ElementState};
 
-type SendEvent = extern "C" fn(&NSApplication, Sel, &NSEvent);
+type SendEvent = extern "C-unwind" fn(&NSApplication, Sel, &NSEvent);
 
 // NOTE: Only used on the main thread. Ideally, we'd use `MainThreadBound`, but that isn't
 // constructible from `const` with this `objc2` version.
 static mut ORIGINAL: Cell<Option<SendEvent>> = Cell::new(None);
 
-extern "C" fn send_event(app: &NSApplication, sel: Sel, event: &NSEvent) {
+// `C-unwind`: an Objective-C exception thrown as an event is handled goes on to
+// `-[NSApplication run]`, which logs it and takes the next event. An `extern "C"` function aborts
+// the process there.
+extern "C-unwind" fn send_event(app: &NSApplication, sel: Sel, event: &NSEvent) {
     let mtm = MainThreadMarker::from(app);
 
     // Normally, holding Cmd + any key never sends us a `keyUp` event for that key.

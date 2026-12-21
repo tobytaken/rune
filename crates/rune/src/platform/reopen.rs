@@ -78,7 +78,7 @@ mod mac {
     }
 
     extern "C" fn should_handle_reopen(_: *mut AnyObject, _: Sel, _: *mut AnyObject, visible: Bool) -> Bool {
-        let sent = std::panic::catch_unwind(|| {
+        let sent = rune_core::unwind::catch_unwind(|| {
             REOPEN.with(|reopen| reopen.try_borrow().ok().and_then(|f| f.as_ref().map(|f| f())).unwrap_or(false))
         }).unwrap_or_else(|_| { eprintln!("rune: reopen callback panicked"); false });
         Bool::new(super::appkit_handles(sent, visible.as_bool()))

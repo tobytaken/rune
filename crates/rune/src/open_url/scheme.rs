@@ -210,10 +210,11 @@ pub(crate) fn register(scheme: String, reply: Reply) {
         let ns_scheme = NSString::from_str(&scheme);
         let answer = reply.clone();
         let done = block2::RcBlock::new(move |error: *mut NSError| {
-            answer.send(match error.as_ref() {
+            let done = rune_core::unwind::catch_exception(std::panic::AssertUnwindSafe(|| match error.as_ref() {
                 Some(e) => Err(UrlSchemeError::Failed(e.localizedDescription().to_string())),
                 None => Ok(()),
-            });
+            }));
+            answer.send(done.unwrap_or_else(|exception| Err(UrlSchemeError::Failed(exception.to_string()))));
         });
         let _: () = msg_send![
             workspace,

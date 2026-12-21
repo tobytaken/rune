@@ -287,7 +287,7 @@ fn pace_waiter_loop(weak: Weak<Shared>, event: Obj<dyn MTLSharedEvent>, waiter: 
             return;
         }
         for wake in ready.drain(..) {
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| wake.run())).is_err() {
+            if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| wake.run())).is_err() {
                 eprintln!("rune-gpu: Metal pace wake callback panicked");
             }
         }

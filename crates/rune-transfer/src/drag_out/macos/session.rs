@@ -41,7 +41,7 @@ pub(super) struct Ivars {
 
 /// Runs the end callback, which must not unwind into AppKit.
 pub(super) fn report(done: Done, outcome: DragOutcome) {
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| done(outcome))).is_err() {
+    if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| done(outcome))).is_err() {
         eprintln!("rune: drag end callback panicked");
     }
 }

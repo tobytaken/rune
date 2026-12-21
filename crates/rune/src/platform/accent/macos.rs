@@ -140,7 +140,7 @@ pub(super) fn watch() {
         return;
     }
     store(read());
-    let block = block2::RcBlock::new(|_: *mut AnyObject| {
+    let block = block2::RcBlock::new(rune_core::unwind::contained(|_: *mut AnyObject| {
         store(read());
         // SAFETY: main thread (the observer has no queue, and AppKit posts this there);
         // `windows` is an NSArray of NSWindow, each with a content view or nil.
@@ -156,7 +156,7 @@ pub(super) fn watch() {
                 }
             }
         }
-    });
+    }));
     // SAFETY: main thread; the observer lives for the process, so its token is leaked.
     unsafe {
         let center: Retained<AnyObject> = msg_send![class!(NSNotificationCenter), defaultCenter];

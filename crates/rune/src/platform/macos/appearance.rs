@@ -25,7 +25,7 @@ use std::{
     },
 };
 
-type Observe = unsafe extern "C" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut AnyObject, *mut c_void);
+type Observe = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut AnyObject, *mut c_void);
 
 unsafe extern "C" {
     fn class_getInstanceMethod(class: *const AnyClass, selector: Sel) -> *const c_void;
@@ -76,7 +76,7 @@ unsafe fn remember(window: *mut AnyObject, value: *mut AnyObject) {
     unsafe { objc_setAssociatedObject(window, (&LAST_APPEARANCE as *const u8).cast(), value, RETAIN_NONATOMIC) }
 }
 
-unsafe extern "C" fn observe(this: *mut AnyObject, cmd: Sel, key_path: *mut AnyObject, window: *mut AnyObject, change: *mut AnyObject, context: *mut c_void) {
+unsafe extern "C-unwind" fn observe(this: *mut AnyObject, cmd: Sel, key_path: *mut AnyObject, window: *mut AnyObject, change: *mut AnyObject, context: *mut c_void) {
     // SAFETY: set before this implementation was installed.
     let original: Observe = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Relaxed)) };
     let key: &AnyObject = ns_string!("effectiveAppearance");
@@ -301,7 +301,7 @@ impl ThemeObserver {
         handler: impl Fn() + 'static,
     ) -> Option<Self> {
         let block = block2::RcBlock::new(move |_: *mut AnyObject| {
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&handler)).is_err() {
+            if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(&handler)).is_err() {
                 eprintln!("rune: macOS appearance notification callback panicked");
             }
         });
@@ -373,7 +373,7 @@ extern "C" fn on_app_effective_appearance_changed(
     if context != effective_appearance_kvo_context() {
         return;
     }
-    if std::panic::catch_unwind(|| {
+    if rune_core::unwind::catch_unwind(|| {
         if MainThreadMarker::new().is_some() {
             refresh_system_dark_and_redraw();
         } else {

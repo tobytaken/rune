@@ -103,7 +103,7 @@ pub(super) fn files_of(event: &AnyObject) -> Vec<PathBuf> {
 }
 
 extern "C" fn get_url(_: &AnyObject, _: Sel, event: *mut AnyObject, _reply: *mut AnyObject) {
-    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let caught = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: AppKit passes the event, or nil.
         if let Some(url) = unsafe { event.as_ref() }.and_then(url_of) { super::INBOX.receive(url); }
     }));
@@ -111,7 +111,7 @@ extern "C" fn get_url(_: &AnyObject, _: Sel, event: *mut AnyObject, _reply: *mut
 }
 
 extern "C" fn open_documents(_: &AnyObject, _: Sel, event: *mut AnyObject, _reply: *mut AnyObject) {
-    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let caught = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: AppKit passes the event, or nil.
         let files = unsafe { event.as_ref() }.map(files_of).unwrap_or_default();
         if !files.is_empty() { super::FILES_INBOX.receive(files); }
@@ -120,7 +120,7 @@ extern "C" fn open_documents(_: &AnyObject, _: Sel, event: *mut AnyObject, _repl
 }
 
 extern "C" fn will_finish_launching(_: &AnyObject, _: Sel, _notification: *mut AnyObject) {
-    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let caught = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // AppKit installs its own default core Apple Event handlers (`'aevt'`/`'odoc'`)
         // during `finishLaunching` right before posting this notification and dispatching
         // queued launch events; re-install Rune's handler while active so launch files arrive.

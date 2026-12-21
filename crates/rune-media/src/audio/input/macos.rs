@@ -246,7 +246,7 @@ unsafe extern "C" fn input_callback(
     if in_user_data.is_null() || in_buffer.is_null() {
         return;
     }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         IN_AUDIO_CALLBACK.set(true);
         let _flag_guard = CallbackFlagGuard;
         // SAFETY: `in_user_data` points to the live `CallbackContext` owned by `PlatformHandle`.
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn callback_flag_guard_resets_thread_local_on_panic_and_scratch_reuses_capacity() {
         assert!(!IN_AUDIO_CALLBACK.get());
-        let res = std::panic::catch_unwind(|| {
+        let res = rune_core::unwind::catch_unwind(|| {
             IN_AUDIO_CALLBACK.set(true);
             let _guard = CallbackFlagGuard;
             assert!(IN_AUDIO_CALLBACK.get());

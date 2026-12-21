@@ -147,7 +147,7 @@ pub(crate) fn run_later(what: &'static str, f: impl FnOnce() + 'static) {
     let f = Cell::new(Some(f));
     let block = block2::RcBlock::new(move || {
         if let Some(f) = f.take()
-            && std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err()
+            && rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err()
         {
             eprintln!("rune: {what} panicked");
         }
@@ -645,7 +645,7 @@ pub(crate) mod test_pasteboard {
     pub(crate) fn available() -> bool {
         static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *AVAILABLE.get_or_init(|| {
-            let probe = std::panic::catch_unwind(|| {
+            let probe = rune_core::unwind::catch_unwind(|| {
                 let Some(pb) = create() else { return false };
                 pb.clearContents();
                 let item = NSPasteboardItem::new();

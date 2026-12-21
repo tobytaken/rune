@@ -25,6 +25,11 @@ serde_json = { workspace = true }
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Objective-C exceptions, for `unwind`.
+objc2 = { workspace = true, features = ["exception"] }
+objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSEnumerator", "NSException", "NSObjCRuntime", "NSString"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Time"] }
 

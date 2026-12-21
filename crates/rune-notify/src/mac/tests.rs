@@ -501,3 +501,17 @@ fn delivered_on_and_remove_group_on_read_metadata_and_filter_group() {
     });
     assert_eq!(*REMOVED.lock().unwrap_or_else(|e| e.into_inner()), vec!["n-1".to_owned()]);
 }
+
+#[test]
+fn an_objective_c_exception_in_a_callback_is_contained() {
+    let answer = crate::caught("a test's callback", 3, || {
+        // SAFETY: an autoreleased empty array of Foundation's, which throws an NSRangeException as
+        // it's asked for its first item.
+        unsafe {
+            let array: *mut AnyObject = msg_send![AnyClass::get(c"NSArray").unwrap(), array];
+            let _: *mut AnyObject = msg_send![array, objectAtIndex: 0usize];
+        }
+        4
+    });
+    assert_eq!(answer, 3);
+}

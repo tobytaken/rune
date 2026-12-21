@@ -304,7 +304,7 @@ extern "C" fn handle_service_invocation(
         // nil signals success with no error message.
         unsafe { *error = std::ptr::null_mut(); }
     }
-    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let caught = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         autoreleasepool(|_| {
             let Ok(sel_name) = cmd.name().to_str() else { return };
             let Some(message) = sel_name.strip_suffix(SELECTOR_SUFFIX) else { return };

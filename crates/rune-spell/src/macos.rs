@@ -176,7 +176,8 @@ pub(super) fn request_misspelled(
             // SAFETY: AppKit passes a valid NSArray<NSTextCheckingResult> for the callback duration.
             let arr = unsafe { results.as_ref() };
             let mut found = Vec::new();
-            for item in arr.iter() {
+            // An Objective-C exception ends the reading: the marks found until then stand.
+            let read = std::panic::AssertUnwindSafe(|| for item in arr.iter() {
                 if item.resultType().contains(NSTextCheckingType::Spelling) {
                     let r = item.range();
                     if r.location == NOT_FOUND || r.length == 0 {
@@ -194,7 +195,8 @@ pub(super) fn request_misspelled(
                         found.push((a, b));
                     }
                 }
-            }
+            });
+            rune_core::unwind::catch_exception(read).ok();
             let has_marks = !found.is_empty();
             ASYNC_DONE
                 .lock()

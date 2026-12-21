@@ -176,11 +176,11 @@ mod native {
     impl DisplayOptions {
         fn watch(shared: Arc<Shared>, workspace_options_dirty: Arc<AtomicBool>) -> Self {
             use objc2::{class, msg_send};
-            let block = block2::RcBlock::new(move |_: *mut AnyObject| {
+            let block = block2::RcBlock::new(rune_core::unwind::contained(move |_: *mut AnyObject| {
                 app::on_workspace_display_options_changed();
                 workspace_options_dirty.store(true, Ordering::Release);
                 shared.push(|i| i.settings = true);
-            });
+            }));
             // SAFETY: main thread (the adapter is made there); NSWorkspace's notification center
             // lives for the process; the token is removed in Drop.
             unsafe {

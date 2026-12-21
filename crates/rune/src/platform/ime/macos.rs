@@ -22,8 +22,8 @@ use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use super::{DirectCommit, KeyDown, MacosImeSlot, MacosImeSyncOp};
 use crate::edit::{Clause, ImeText};
 
-type KeyDownImp = unsafe extern "C" fn(*mut AnyObject, Sel, *mut NSEvent);
-type InsertTextImp = unsafe extern "C" fn(*mut AnyObject, Sel, *mut AnyObject, NSRange);
+type KeyDownImp = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSEvent);
+type InsertTextImp = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, NSRange);
 
 static HOOKED: AtomicBool = AtomicBool::new(false);
 static ORIG_KEY_DOWN: OnceLock<usize> = OnceLock::new();
@@ -163,7 +163,7 @@ fn extract_string(string: *mut AnyObject) -> Option<String> {
     None
 }
 
-unsafe extern "C" fn key_down(this: *mut AnyObject, sel: Sel, event: *mut NSEvent) {
+unsafe extern "C-unwind" fn key_down(this: *mut AnyObject, sel: Sel, event: *mut NSEvent) {
     let Some(&orig) = ORIG_KEY_DOWN.get() else { return };
     let view = this as usize;
     let key_down = (!event.is_null()).then(|| {
@@ -196,7 +196,7 @@ unsafe extern "C" fn key_down(this: *mut AnyObject, sel: Sel, event: *mut NSEven
     unsafe { original(this, sel, event) };
 }
 
-unsafe extern "C" fn insert_text(
+unsafe extern "C-unwind" fn insert_text(
     this: *mut AnyObject,
     sel: Sel,
     string: *mut AnyObject,

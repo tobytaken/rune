@@ -89,7 +89,7 @@ pub(super) fn watch() {
         return;
     }
     store(read(mtm));
-    let block = block2::RcBlock::new(|_: NonNull<NSNotification>| {
+    let block = block2::RcBlock::new(rune_core::unwind::contained(|_: NonNull<NSNotification>| {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
@@ -99,7 +99,7 @@ pub(super) fn watch() {
                 view.setNeedsDisplay(true);
             }
         }
-    });
+    }));
     let center = NSNotificationCenter::defaultCenter();
     // SAFETY: `NSPreferredScrollerStyleDidChangeNotification` is an immutable AppKit constant;
     // nil object/queue observes synchronously and `block` checks `MainThreadMarker` and owns

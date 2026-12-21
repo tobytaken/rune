@@ -4,7 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::AssertUnwindSafe;
 use std::ptr;
 use std::rc::{Rc, Weak};
 
@@ -14,6 +14,7 @@ use objc2::{DefinedClass, define_class, msg_send};
 use objc2_app_kit::{NSAutoresizingMaskOptions, NSEvent, NSResponder, NSView};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSObject};
+use rune_core::unwind::catch_unwind;
 
 use super::super::NativeViewId;
 use super::super::cutout::ClipMask;

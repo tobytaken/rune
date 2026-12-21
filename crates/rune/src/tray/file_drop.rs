@@ -126,7 +126,7 @@ pub(super) fn dispatch_file_drop(
     if paths.is_empty() {
         return;
     }
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         on_event(TrayEvent::FilesDropped(paths));
     }))
     .is_err()
@@ -280,7 +280,7 @@ mod macos {
     }
 
     fn contained<T>(refused: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or_else(|_| {
+        rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or_else(|_| {
             eprintln!("rune: tray file drop callback panicked");
             refused
         })

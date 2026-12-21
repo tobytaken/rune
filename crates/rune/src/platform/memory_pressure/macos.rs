@@ -61,7 +61,7 @@ extern "C" fn on_memory_pressure(raw: *mut c_void) {
     if raw.is_null() {
         return;
     }
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: `raw` is the live `Box<SourceContext>` installed by `MacMemoryPressureWatch::new`,
         // guaranteed valid until `on_cancel` runs after all event handlers complete.
         let ctx = unsafe { &*raw.cast::<SourceContext>() };
@@ -97,7 +97,7 @@ extern "C" fn on_cancel(raw: *mut c_void) {
     if raw.is_null() {
         return;
     }
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    if rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: libdispatch guarantees `on_cancel` runs exactly once after cancellation once no
         // event handler is executing, transferring ownership of the leaked `Box<SourceContext>` back.
         let ctx = unsafe { Box::from_raw(raw.cast::<SourceContext>()) };

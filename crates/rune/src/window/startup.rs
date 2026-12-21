@@ -189,13 +189,16 @@ impl Windows {
     /// boundary, skips subsequent callbacks, and requests loop exit so `run` re-raises the
     /// original panic once `run_app` returns. Inside a nested tracking or modal run-loop mode
     /// where `event_loop.exit()` cannot return from `[NSApp run]`, logs the mode and re-raises
-    /// immediately rather than hanging.
+    /// immediately rather than hanging. An Objective-C exception, which AppKit throws where a call
+    /// of its own is misused, ends the callback alone: it's logged as it's caught
+    /// (`rune_core::unwind`), and the loop goes on.
     #[cfg(target_os = "macos")]
     pub(super) fn guard(&mut self, event_loop: &ActiveEventLoop, f: impl FnOnce(&mut Self)) {
         if self.panic.is_panicking() {
             return;
         }
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self))) {
+        if let Err(payload) = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| f(self))) {
+            if payload.is::<rune_core::unwind::ObjcException>() { return; }
             for host in self.hosts.iter_mut().flatten() { host.stop_pacing(); }
             if let Some(mode) = panic_trap::nested_run_loop_mode() {
                 eprintln!("rune: panic inside macOS nested run-loop mode {mode} cannot unwind out of run()");

@@ -265,7 +265,7 @@ unsafe fn put(view: &AnyObject, range: Range<usize>, text: &str) {
 fn guarded<R>(this: *mut AnyObject, fallback: R, f: impl FnOnce(&AnyObject) -> R) -> R {
     // SAFETY: AppKit sends each action on the main thread to a live view.
     let Some(view) = (unsafe { this.as_ref() }) else { return fallback };
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(view))).unwrap_or_else(|_| {
+    rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| f(view))).unwrap_or_else(|_| {
         eprintln!("rune: text services: an action panicked");
         fallback
     })

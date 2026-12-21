@@ -14,12 +14,13 @@ unsafe extern "C" {
 
 type Job = Box<dyn FnOnce() + Send>;
 
-/// Runs one job `on_main` queued. A panicking job is caught here: unwinding out of this
-/// `extern "C"` function into libdispatch would abort the process.
+/// Runs one job `on_main` queued. A job that panics, or that throws an Objective-C exception,
+/// is caught here: unwinding out of this `extern "C"` function into libdispatch would abort the
+/// process.
 extern "C" fn run(context: *mut std::ffi::c_void) {
     // SAFETY: `context` is the box `on_main` leaked, delivered exactly once.
     let job = unsafe { Box::from_raw(context.cast::<Job>()) };
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
+    if crate::unwind::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
         eprintln!("rune: main-queue job panicked");
     }
 }

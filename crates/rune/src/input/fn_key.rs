@@ -30,14 +30,14 @@ impl FnKey {
         let seen = changes.clone();
         let handler = block2::RcBlock::new(move |event: *mut NSEvent| -> *mut NSEvent {
             // SAFETY: AppKit passes a live flagsChanged event on the main thread.
-            unsafe {
+            rune_core::unwind::catch_exception(std::panic::AssertUnwindSafe(|| unsafe {
                 let code: u16 = msg_send![event, keyCode];
                 let target: *mut NSWindow = msg_send![event, window];
                 if code == KEY_CODE_FN && view.window().is_some_and(|w| Retained::as_ptr(&w).cast_mut() == target) {
                     let flags: usize = msg_send![event, modifierFlags];
                     seen.borrow_mut().push(flags & FLAG_FUNCTION != 0);
                 }
-            }
+            })).ok();
             event
         });
         // SAFETY: the handler outlives the monitor, which `Drop` removes.

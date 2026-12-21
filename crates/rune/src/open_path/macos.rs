@@ -55,7 +55,7 @@ fn run_macos(request: PathRequest) -> Result<(), OpenPathError> {
     // and `openURL:configuration:completionHandler:` require the main thread on recent macOS).
     autoreleasepool(|_| {
         let block = block2::RcBlock::new(move || {
-            autoreleasepool(|_| {
+            rune_core::unwind::catch_exception(std::panic::AssertUnwindSafe(|| autoreleasepool(|_| {
                 let url = build_macos_file_url(&path_str, is_dir);
                 let workspace = NSWorkspace::sharedWorkspace();
                 match action {
@@ -81,7 +81,7 @@ fn run_macos(request: PathRequest) -> Result<(), OpenPathError> {
                         workspace.activateFileViewerSelectingURLs(&urls);
                     }
                 }
-            });
+            }))).ok();
         });
         let main = NSOperationQueue::mainQueue();
         // SAFETY: `block` captures only `Send` values (`String`, `bool`, `PathAction`) and

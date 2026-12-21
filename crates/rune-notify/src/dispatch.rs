@@ -25,11 +25,20 @@ pub(super) fn pending() -> &'static Mutex<ios_format::ClickInbox> {
 
 /// Runs `f`, which a platform callback calls, catching a panic so it never unwinds through the
 /// foreign frame that delivered the click; `on_panic` stands in for its answer. `what` names the
-/// callback in the one line written to stderr.
+/// callback in the one line written to stderr. On macOS an Objective-C exception, which Rust
+/// can't catch and would abort at, is caught the same way.
 #[cfg_attr(not(any(target_os = "android", target_os = "ios", target_os = "linux", target_os = "macos", target_os = "windows", all(target_arch = "wasm32", target_os = "unknown"))), allow(dead_code))]
 pub(super) fn caught<T>(what: &str, on_panic: T, f: impl FnOnce() -> T) -> T {
+    #[cfg(target_os = "macos")]
+    let f = || objc2::exception::catch(std::panic::AssertUnwindSafe(f));
+    #[cfg(not(target_os = "macos"))]
+    let f = || Ok::<T, ()>(f());
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
-        Ok(value) => value,
+        Ok(Ok(value)) => value,
+        Ok(Err(exception)) => {
+            eprintln!("rune-notify: {what} threw {exception:?}");
+            on_panic
+        }
         Err(_) => {
             eprintln!("rune-notify: {what} panicked");
             on_panic

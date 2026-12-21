@@ -9,8 +9,9 @@ use crate::audio::coreaudio::{
     AudioObjectRemovePropertyListener, K_AUDIO_HARDWARE_PROPERTY_DEFAULT_INPUT_DEVICE,
     K_AUDIO_HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE, K_AUDIO_OBJECT_SYSTEM_OBJECT,
 };
+use rune_core::unwind::catch_unwind;
 use std::ffi::c_void;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
 unsafe extern "C" fn default_device_listener(

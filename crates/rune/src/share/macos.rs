@@ -85,7 +85,7 @@ fn watch_escape() {
         return;
     }
     let handler = RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // SAFETY: AppKit passes a live key `NSEvent` on the main thread for this callback.
             let ev = unsafe { event.as_ref() };
             let kind = ev.r#type();

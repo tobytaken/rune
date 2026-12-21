@@ -71,7 +71,7 @@ impl LostNotice {
     pub fn fire(&self) {
         let cb = lock_unpoisoned(&self.cb).take();
         if let Some(f) = cb {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok();
+            rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(f)).ok();
         }
     }
 }
@@ -93,7 +93,7 @@ impl OfferData {
     fn resolve(&self) -> Option<Vec<u8>> {
         match self {
             Self::Eager(bytes) => Some(bytes.to_vec()),
-            Self::Lazy(provider) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider()))
+            Self::Lazy(provider) => rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| provider()))
                 .ok()
                 .flatten()
                 .filter(|b| b.len() <= MAX_FORMAT_BYTES),

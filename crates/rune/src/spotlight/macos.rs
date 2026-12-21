@@ -179,7 +179,7 @@ fn step_completion_block(
         if fired.swap(true, Ordering::AcqRel) {
             return;
         }
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let result = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
             autoreleasepool(|_| {
                 // SAFETY: CoreSpotlight passes nil on success or a live `NSError *` on failure.
                 let outcome = unsafe { nserror_to_result(error) };
@@ -486,7 +486,7 @@ extern "C" fn continue_user_activity(
     if !ACTIVE.load(Ordering::Acquire) {
         return Bool::NO;
     }
-    let handled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let handled = rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: AppKit passes a live `NSUserActivity` or nil on the main thread.
         let activity = unsafe { user_activity.as_ref() }?;
         let id = extract_spotlight_id_from_user_activity(activity)?;

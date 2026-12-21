@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(target_os = "ios")]
 use super::ios;
 #[cfg(target_os = "macos")]
-use super::{bar_wait, default_macos, macos, standard_macos};
+use super::{Description, bar_wait, default_macos, macos, standard_macos};
 #[cfg(target_os = "windows")]
 use super::win32;
 use super::{Dispatch, HubCore, MenuError, Presence, dispatch_typed, enqueue_core, validate};
@@ -107,6 +107,15 @@ pub(crate) fn list_window(window: &winit::window::Window) {
         if window.isExcludedFromWindowsMenu() { return; }
         let _: () = objc2::msg_send![&*app, changeWindowsItem: &*window, title: &*window.title(), filename: false];
     }
+}
+
+/// `Native::set`, with an Objective-C exception AppKit throws at it as its error. The `Native`
+/// still has the items in the menu bar then, but for one AppKit threw at, and its next `set` takes
+/// them out.
+#[cfg(target_os = "macos")]
+fn place(native: &mut macos::Native, descriptions: &[Description], sink: Arc<dyn Fn(&str) + Send + Sync>) -> Result<(), MenuError> {
+    rune_core::unwind::catch_exception(std::panic::AssertUnwindSafe(|| native.set(descriptions, sink)))
+        .unwrap_or_else(|exception| Err(MenuError::Backend(exception.to_string())))
 }
 
 pub(crate) struct MenuGuard {
@@ -278,12 +287,12 @@ impl MenuGuard {
                         // Dropping the `Native` takes its items out.
                         Bar::Owned { .. } | Bar::Free if descriptions.is_empty() => (Bar::Free, Ok(())),
                         Bar::Owned { mut native, .. } => {
-                            let result = native.set(&descriptions, make_sink());
+                            let result = place(&mut native, &descriptions, make_sink());
                             (Bar::Owned { guard: self.id, native }, result)
                         }
                         Bar::Free => match macos::Native::new() {
                             Ok(mut native) => {
-                                let result = native.set(&descriptions, make_sink());
+                                let result = place(&mut native, &descriptions, make_sink());
                                 (Bar::Owned { guard: self.id, native }, result)
                             }
                             Err(error) => (Bar::Free, Err(error)),

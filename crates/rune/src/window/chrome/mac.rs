@@ -102,7 +102,7 @@ unsafe fn add_notification_observer(
 ) -> Option<Retained<NSObject>> {
     let center_class = AnyClass::get(c"NSNotificationCenter")?;
     let block = block2::RcBlock::new(move |_: *mut AnyObject| {
-        drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(&handler)));
+        drop(rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(&handler)));
     });
     // SAFETY: main thread; `block` is retained by the notification center until the returned
     // observer token is passed to `removeObserver:`.
@@ -137,7 +137,7 @@ extern "C" fn content_layout_kvo_changed(
     if context.is_null() {
         return;
     }
-    drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    drop(rune_core::unwind::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: `context` was created via `Box::into_raw` in `ContentLayoutKvo::new` and
         // stays valid until `ContentLayoutKvo::drop` removes this observer before freeing it.
         // `thread` is immutable after creation, so checking it guards access to the `!Send` `Rc`s.
