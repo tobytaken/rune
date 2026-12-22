@@ -1,9 +1,10 @@
 //! Input timers that only a frame fires, on a shown window at rest: a press held still, a touch
-//! held for its menu, a tap waiting for a second one, a key chord, a tooltip. Their wake draws the
-//! frame that fires them. `poll` alone, which any other timer's wake of a resting window runs
-//! first, would leave them due and turn the loop without ever firing them.
+//! held for its menu, a tap waiting for a second one, a key chord, a key typed behind a paste, a
+//! tooltip. Their wake draws the frame that fires them. `poll` alone, which any other timer's wake
+//! of a resting window runs first, would leave them due and turn the loop without ever firing them.
 use std::time::Duration;
 
+use super::timer_wake_tests::{advance, install_clock, reach_next_timer};
 use super::*;
 use crate::runtime::touch_input::TouchPhase;
 use crate::{Cx, DoubleTapRecognizer, El, Env, Key, KeyEvent, Keymap, Mods, RecognizerOutput, TapRecognizer, TextEdit, TextStyle, col, el, text_input};
@@ -29,8 +30,7 @@ fn poll(s: &mut Heard, _: f64, tx: &mut Tx) -> bool {
 fn resting(view: fn(&Heard, &mut Cx<Heard>) -> El, keymap: Keymap) -> Runtime<Heard> {
     let mut rt = Runtime::new(Heard::default(), view, (200.0, 200.0), Env::default()).with_keymap(keymap);
     rt.poll = Some(poll);
-    rt.wall_start = Some(crate::time::now());
-    rt.frame.set_test_clock(crate::ManualClock::new(60.0));
+    install_clock(&mut rt);
     settle(&mut rt);
     rt
 }
@@ -44,18 +44,10 @@ fn settle(rt: &mut Runtime<Heard>) {
     panic!("the window never settled: {:?}", rt.core().waiting_work());
 }
 
-/// Moves the clock `secs` on.
-fn advance(rt: &mut Runtime<Heard>, secs: f64) {
-    let clock = rt.frame.test_clock_mut().expect("test clock installed");
-    clock.seek(clock.now() + secs);
-}
-
 /// Sleeps until the next timer, as the loop does, and wakes as the window host's `new_events`: a
 /// resting window polls first, and draws only when something wants the frame. Returns whether it drew.
 fn sleep_and_wake(rt: &mut Runtime<Heard>) -> bool {
-    let due = rt.wake_deadline().expect("a timer is armed");
-    let clock = rt.frame.test_clock_mut().expect("test clock installed");
-    clock.seek(clock.now().max(due + 1e-4));
+    reach_next_timer(rt);
     if let Some(stale) = rt.resting_wake() {
         let frame = stale || rt.stale();
         rt.resting_wake_frame(frame);
@@ -191,15 +183,17 @@ fn a_key_typed_after_a_paste_no_one_answers_lands_on_a_resting_window_when_its_w
     let due = rt.edit.paste_queue.pending_deadline().expect("the key waits for the paste");
     assert_eq!(rt.state.field.text, "");
     // The caret's blink may wake the window sooner.
-    while rt.wake_deadline().is_some_and(|next| next <= due) {
+    for _ in 0..100 {
+        if rt.wake_deadline().is_none_or(|next| next >= due) { break; }
         sleep_and_wake(&mut rt);
-        assert!(rt.clock < due + 0.1, "the key lands once the paste's wait is up, not {} s later", rt.clock - due);
     }
+    assert_eq!(rt.wake_deadline(), Some(due), "the next wake is the paste's");
+    assert!(sleep_and_wake(&mut rt), "which draws a frame");
     settle(&mut rt);
     assert_eq!(rt.state.field.text, "x");
 }
 
-/// Already so before the timers above were: a waiting tooltip keeps the window from resting.
+/// A waiting tooltip keeps the window from resting at all, so its wake always draws.
 #[test]
 fn a_tooltip_shows_on_an_otherwise_resting_window_when_it_s_due() {
     fn view(_: &Heard, _: &mut Cx<Heard>) -> El {

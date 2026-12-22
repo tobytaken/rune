@@ -30,7 +30,7 @@ fn poll(s: &mut App, _: f64, tx: &mut Tx) -> bool {
 /// Installs a deterministic manual clock while keeping `wall_start` set so `Runtime` takes the
 /// windowed frame path (skipping headless `timer_step` sub-stepping). Both `now_clock()` and
 /// `wall_clock()` read `ManualClock` ahead of `wall_start`, so real wall time never drifts.
-fn install_clock<S>(rt: &mut Runtime<S>) {
+pub(super) fn install_clock<S>(rt: &mut Runtime<S>) {
     rt.wall_start = Some(crate::time::now());
     rt.frame.set_test_clock(crate::ManualClock::new(60.0));
 }
@@ -46,7 +46,7 @@ fn runtime(app: App) -> Runtime<App> {
 }
 
 /// Moves the manual test clock `secs` on.
-fn advance<S>(rt: &mut Runtime<S>, secs: f64) {
+pub(super) fn advance<S>(rt: &mut Runtime<S>, secs: f64) {
     let clock = rt.frame.test_clock_mut().expect("test clock installed");
     clock.seek(clock.now() + secs);
 }
@@ -59,7 +59,7 @@ fn reach_timer<S>(rt: &mut Runtime<S>) {
 }
 
 /// Moves the manual test clock to just past the earliest armed timer.
-fn reach_next_timer<S>(rt: &mut Runtime<S>) {
+pub(super) fn reach_next_timer<S>(rt: &mut Runtime<S>) {
     let due = rt.wake_deadline().expect("a timer is armed");
     let clock = rt.frame.test_clock_mut().expect("test clock installed");
     clock.seek(clock.now().max(due + 1e-4));

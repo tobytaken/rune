@@ -548,7 +548,7 @@ impl RuntimeCore {
         self.frame.queue.has_input()
     }
 
-    /// Nothing but a timer asks this runtime for a frame.
+    /// Nothing but a timer asks this runtime for a frame, and no input timer is due.
     pub(crate) fn rests(&self) -> bool {
         self.motion.loop_wake().is_none() && self.rests_except_loop()
     }

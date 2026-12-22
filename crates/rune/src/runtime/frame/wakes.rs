@@ -393,10 +393,10 @@ impl RuntimeCore {
         next_frame_wake.into_iter().chain(self.frame_timers()).min_by(f64::total_cmp)
     }
 
-    /// The armed input timers that a frame fires (`frame_step`) and `poll` alone doesn't: a held
+    /// The armed input timers that a frame fires, in `frame_step`, and `poll` alone doesn't: a held
     /// press or touch, a tap waiting for a second one, a tooltip, a drag's repeat, a key chord and
-    /// a paste's wait. One list for both the wake they ask for and the frame that wake must draw
-    /// (`frame_timer_due`): a timer that woke a resting window without one would never fire.
+    /// a paste's wait. One list for the wake they ask for and, on a shown window at rest, the frame
+    /// that wake must draw (`frame_timer_due`): woken without one, the timer would never fire.
     fn frame_timers(&self) -> impl Iterator<Item = f64> {
         self.pointer.touch_hold_deadline().into_iter()
             .chain(self.pointer.mouse_long_press_deadline())
