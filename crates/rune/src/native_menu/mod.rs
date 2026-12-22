@@ -31,7 +31,7 @@ mod default_macos;
 mod key_equivalent;
 #[cfg(test)]
 mod key_equivalent_tests;
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod macos_placement_tests;
 #[cfg(test)]
 mod tests;
