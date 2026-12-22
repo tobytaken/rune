@@ -1,8 +1,6 @@
 //! Loops with a rate of their own (`LoopSpec::fps`) against the window's screen: they follow one
 //! that's no faster, and keep their beat on a timer on one that is, in full and loop-only frames.
 
-use std::time::Duration;
-
 use super::*;
 use crate::Color;
 use crate::el::icon;
@@ -23,12 +21,14 @@ fn spinner(_: &(), _: &mut Cx<()>) -> El {
 fn on_a_screen(hz: Option<f64>) -> Runtime<()> {
     let mut rt = Runtime::new((), spinner, (40.0, 40.0), Env::new(true, 1.0));
     rt.core_mut().set_screen_hz(hz);
-    at(&mut rt, 0.0);
+    rt.wall_start = Some(crate::time::now());
+    rt.frame.set_test_clock(crate::ManualClock::new(60.0));
     rt
 }
 
+/// Moves the clock, which only this does: a busy machine's wakes would come later than the test's.
 fn at(rt: &mut Runtime<()>, secs: f64) {
-    rt.wall_start = Some(crate::time::now() - Duration::from_secs_f64(secs));
+    rt.frame.test_clock_mut().expect("the test's clock").seek(secs);
 }
 
 #[test]
