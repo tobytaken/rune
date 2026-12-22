@@ -576,11 +576,11 @@ impl crate::runtime::tracks::MotionState {
             };
             if armed_dwell {
                 // Single timer wake at the end of the flat `Easing::Piecewise` dwell segment.
-            } else if let Some(dt) = track.frame_interval().filter(|_| active) {
+            } else if let Some(dt) = self.loop_pace.timer(track.frame_interval()).filter(|_| active) {
                 if wall_clock || running {
                     *ambient = Some(ambient.map_or(dt as f32, |a| a.min(dt as f32)));
-                    let wake = clock + dt;
-                    self.arm_loop_wake(wake, now + dt * time_scale as f64);
+                    let wake = self.loop_pace.next(clock, dt);
+                    self.arm_loop_wake(wake, now + (wake - clock) * time_scale as f64);
                 }
             } else if running {
                 self.mark_loops_active(active);

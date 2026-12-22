@@ -281,6 +281,8 @@ fn paced_rotation_loop_step_advances_timer_and_matches_ordinary_frames() {
     ordinary.wall_start = stepped.wall_start;
 
     assert!(!stepped.frame(0.0), "paced rotation sleeps between timer wakes");
+    // Both count their steps from the same first frame.
+    ordinary.core_mut().set_loop_check_clock(stepped.clock);
     assert!(!ordinary.frame(0.0));
     // Before the wake is due, loop_step refuses.
     assert_eq!(stepped.core_mut().loop_step(1.0 / 60.0), Err("no loop due"));

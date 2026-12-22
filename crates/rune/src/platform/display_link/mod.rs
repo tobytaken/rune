@@ -121,6 +121,12 @@ impl DisplayLink {
         self.synced_core().refresh_hz()
     }
 
+    /// `NSScreen.maximumFramesPerSecond` of the window's screen, which a ProMotion panel keeps
+    /// however slowly it runs just now, unlike [`Self::refresh_hz`].
+    pub(crate) fn screen_max_hz(&self) -> Option<f64> {
+        self.screen_max_hz
+    }
+
     fn sync_period(&mut self) {
         let ns = self.callback.period_ns.load(Ordering::Relaxed);
         self.core.set_period(Duration::from_nanos(ns));

@@ -136,7 +136,8 @@ impl LoopSpec {
     }
     /// Sample rate in Hz for a rotation, opacity cycle, scale, sequence, shadow, or slide loop,
     /// defaulting to [`Cycle::DISPLAY_RATE`] (`0.0`, every display frame). Positive finite values
-    /// clamp to `>= 1.0` Hz and wake on their own timer ([`LoopTrack::frame_interval`]);
+    /// clamp to `>= 1.0` Hz and wake on their own timer ([`LoopTrack::frame_interval`]), or step with
+    /// the screen's frames in a window whose screen shows no more of them than that;
     /// `Cycle::DISPLAY_RATE`, non-positive, or non-finite values return to display-rate sampling.
     /// Other loop kinds keep theirs.
     ///

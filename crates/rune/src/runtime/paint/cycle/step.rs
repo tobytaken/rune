@@ -239,7 +239,8 @@ impl RuntimeCore {
         }
         self.sync_loop_step_upload_prefix(&patched, spliced_shape.then_some((pre_paint, pre_len)));
         if let (Some((due, phase)), Some(dt)) = (self.motion.loop_wake(), self.ambient.map(f64::from)) {
-            self.motion.set_loop_wake((self.clock + dt, phase + (self.clock + dt - due) * f64::from(self.time_scale)));
+            let wake = self.step_loop_pace(dt);
+            self.motion.set_loop_wake((wake, phase + (wake - due) * f64::from(self.time_scale)));
         }
         true
     }
@@ -647,12 +648,19 @@ impl RuntimeCore {
     fn rearm_loop_wake(&mut self, icon_wake: Option<f64>) {
         self.motion.clear_loop_wake();
         if let Some(dt) = self.ambient.map(f64::from) {
-            self.motion.arm_loop_wake(self.clock + dt, self.t + dt * f64::from(self.time_scale));
+            let wake = self.step_loop_pace(dt);
+            self.motion.arm_loop_wake(wake, self.t + (wake - self.clock) * f64::from(self.time_scale));
         }
         if let Some(at) = icon_wake && self.time_scale > 0.0 {
             let wake = self.clock + (at - self.t).max(0.0) / f64::from(self.time_scale);
             self.motion.arm_loop_wake(wake, at);
         }
+    }
+
+    /// Takes the loops' step at the clock, `dt` seconds apart, and says when the next is due.
+    fn step_loop_pace(&mut self, dt: f64) -> f64 {
+        self.motion.loop_pace.stepped(self.clock, Some(dt));
+        self.motion.loop_pace.next(self.clock, dt)
     }
 
     /// Samples each cycle at the clock into its slot.

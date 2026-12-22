@@ -265,6 +265,7 @@ impl RuntimeCore {
         self.finish_upload_prefix_frame();
         self.stats.glyphs = glyph_count;
         self.ambient = ambient;
+        self.motion.loop_pace.stepped(self.clock, ambient.map(f64::from));
         // A live transform can change hover paint with no handler and no running spring.
         // Retarget from the new geometry and schedule the frame that samples that paint. A
         // commit that moved the indices left keyboard focus hover (`El::hover_group`) to

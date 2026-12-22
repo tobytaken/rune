@@ -739,6 +739,16 @@ pub(in crate::window) fn display_hz(l: &Win) -> Option<f64> {
     l.cached_display_hz()
 }
 
+/// The fastest the window's screen shows frames (`RuntimeCore::set_screen_hz`): on macOS not what
+/// its display link runs at, which a ProMotion panel lowers while little moves.
+pub(in crate::window) fn screen_hz(l: &Win) -> Option<f64> {
+    #[cfg(target_os = "macos")]
+    if let Some(hz) = l.native.pacing.as_ref().and_then(|pacing| pacing.screen_max_hz()) {
+        return Some(hz);
+    }
+    l.cached_display_hz()
+}
+
 /// Post-step `WindowFrame::is_unchanged` predicate: a quiet timer or resting producer-only app
 /// invalidation step can skip acquisition and presentation only when neither loop patching,
 /// compositor animation/custom drawing, uncomposited retained layers, nor a blend change occurred

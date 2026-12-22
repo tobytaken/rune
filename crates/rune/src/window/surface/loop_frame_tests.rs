@@ -310,8 +310,9 @@ fn paced_30fps_loader_under_ambient_fps_30_takes_loop_step_on_120hz_and_60hz_wit
 
         assert_eq!(draws, 30, "{hw_hz} Hz + ambient_fps(30) must draw 30 frames/s");
         assert_eq!(waits, hw_hz - 30, "{hw_hz} Hz + ambient_fps(30) must skip intermediate ticks");
-        assert!(early_draws >= 12, "{hw_hz} Hz: test must exercise early-jitter ticks (got {early_draws})");
-        assert!(worst_early >= 0.0025, "{hw_hz} Hz: test must exercise -2.7 ms jitter (got {worst_early})");
+        // The first tick lands 2.2 ms early and sets the beat; later ones drawn late keep it.
+        assert!(early_draws >= 1, "{hw_hz} Hz: test must exercise early-jitter ticks (got {early_draws})");
+        assert!(worst_early >= 0.002, "{hw_hz} Hz: test must exercise -2.2 ms jitter (got {worst_early})");
         assert_eq!(rt.state.polls, polls0, "{hw_hz} Hz: loop_step must skip poll");
         assert_eq!(rt.state.views.get(), views0, "{hw_hz} Hz: loop_step must skip view rebuild");
         assert_eq!(rt.stats.commits, commits0, "{hw_hz} Hz: loop_step must skip commits");

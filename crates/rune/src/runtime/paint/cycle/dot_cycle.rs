@@ -421,13 +421,14 @@ impl RuntimeCore {
     fn arm_dot_cycle_wake(&mut self, spec: &crate::DotCycle, wakes: bool, node_time_scale: f32, ambient_slot: Option<&mut Option<f32>>) {
         if !wakes || spec.held(self.reduced_motion) || !self.frame.live.visible() || !spec.has_animated_dots() { return; }
         self.paint.fast.had_painted_loop = true;
-        if let Some(dt) = spec.frame_interval() {
+        if let Some(dt) = self.motion.loop_pace.timer(spec.frame_interval()) {
             let dt32 = dt as f32;
             match ambient_slot {
                 Some(amb) => *amb = Some(amb.map_or(dt32, |a| a.min(dt32))),
                 None => self.paint.dot_cycle_ambient = Some(self.paint.dot_cycle_ambient.map_or(dt32, |a| a.min(dt32))),
             }
-            self.motion.arm_loop_wake(self.clock + dt, self.t + dt * f64::from(self.time_scale));
+            let wake = self.motion.loop_pace.next(self.clock, dt);
+            self.motion.arm_loop_wake(wake, self.t + (wake - self.clock) * f64::from(self.time_scale));
         } else if self.time_scale > 0.0 && node_time_scale > 0.0 {
             self.motion.mark_loops_active(true);
         }

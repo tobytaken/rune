@@ -139,6 +139,14 @@ impl RuntimeCore {
         self.commit.dirty = true;
     }
 
+    /// The fastest the window's screen shows frames, None when unknown: loops with a rate of their
+    /// own (`LoopSpec::fps`) follow a screen no faster than that. The host says it before a frame;
+    /// a new rate paints the window, as only a paint decides which loops wait for a timer.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn set_screen_hz(&mut self, hz: Option<f64>) {
+        if self.motion.loop_pace.set_screen_hz(hz) { self.invalidate(); }
+    }
+
     /// Invalidates the text atlas for a recreated renderer/surface, also invalidating cached
     /// runtime instances when GPU-backed outlines had to reset.
     pub(crate) fn invalidate_text_atlas(&mut self) {

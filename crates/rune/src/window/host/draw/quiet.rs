@@ -244,7 +244,10 @@ impl WindowFrame<'_> {
         self.host.frame_reports.latch_input();
         let now = crate::time::now();
         self.state.now = Some(now);
-        self.host.app.rt_mut().host.window_resting = true;
+        let screen_hz = self.host.win.as_ref().and_then(screen_hz);
+        let rt = self.host.app.rt_mut();
+        rt.host.window_resting = true;
+        rt.set_screen_hz(screen_hz);
         let at = self.state.target.unwrap_or(now);
         #[cfg(target_os = "macos")]
         {
