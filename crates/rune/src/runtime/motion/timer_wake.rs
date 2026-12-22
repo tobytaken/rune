@@ -512,8 +512,8 @@ impl RuntimeCore {
     /// asked for a window frame, or asked for the next frame (`wake_after(ZERO)`). The host
     /// answers with `resting_wake_frame`. `None` when anything else wants this frame, which
     /// then draws as any other: motion, scrolls or a window frame in flight, queued input, a
-    /// hover or tooltip delay, a loop, a live value, `SurfaceDraw` content, or a poll stepping
-    /// every frame.
+    /// hover or tooltip delay, an input timer due now (`frame_timers`), a loop, a live value,
+    /// `SurfaceDraw` content, or a poll stepping every frame.
     pub(crate) fn resting_wake(&mut self, app: &mut dyn AppDriver) -> Option<bool> {
         if !self.rests() { return None; }
         let stale = self.poll_alone(app);
@@ -571,6 +571,7 @@ impl RuntimeCore {
         if self.stale() { Some("a commit or input") }
         else if self.commit.is_settling() || self.host.window_frame.is_some() || self.host.window_opacity.is_some() || self.host.keyboard_inset_animating() { Some("a settle or window frame") }
         else if self.pointer.hover_delays.waiting() || self.tooltip_waiting() || self.press_repeat_waiting() || self.drag_ends_pending() || self.pointer.drag_out_request.is_some() { Some("pointer work") }
+        else if self.frame_timer_due() { Some("an input timer") }
         else if self.files_held() { Some("files") }
         else if self.live_pending() { Some("a live value") }
         else if self.has_pending_after_presented() { Some("an after_presented callback") }

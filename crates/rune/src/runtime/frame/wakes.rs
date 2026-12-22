@@ -384,22 +384,32 @@ impl RuntimeCore {
             .min_by(f64::total_cmp)
     }
 
-    /// The next due timer of `poll`'s (or an armed touch hold or waiting tooltip), on
-    /// `wake_deadline`'s clock.
+    /// The next due timer: `poll`'s, or one of `frame_timers`, on `wake_deadline`'s clock.
     pub(crate) fn poll_wake_deadline(&self) -> Option<f64> {
         self.poll_wake_deadline_with(self.frame.next_wake_deadline())
     }
 
     fn poll_wake_deadline_with(&self, next_frame_wake: Option<f64>) -> Option<f64> {
-        next_frame_wake.into_iter()
-            .chain(self.pointer.touch_hold_deadline())
+        next_frame_wake.into_iter().chain(self.frame_timers()).min_by(f64::total_cmp)
+    }
+
+    /// The armed input timers that a frame fires (`frame_step`) and `poll` alone doesn't: a held
+    /// press or touch, a tap waiting for a second one, a tooltip, a drag's repeat, a key chord and
+    /// a paste's wait. One list for both the wake they ask for and the frame that wake must draw
+    /// (`frame_timer_due`): a timer that woke a resting window without one would never fire.
+    fn frame_timers(&self) -> impl Iterator<Item = f64> {
+        self.pointer.touch_hold_deadline().into_iter()
             .chain(self.pointer.mouse_long_press_deadline())
             .chain(self.pointer.gesture_arena_deadline())
             .chain(self.pointer.help_wake_deadline(self.clock))
             .chain(self.pointer.press_repeat_deadline())
             .chain(self.kbd.keymap.pending_deadline())
             .chain(self.edit.paste_queue.pending_deadline())
-            .min_by(f64::total_cmp)
+    }
+
+    /// Whether one of `frame_timers` is due now, so that only a frame will do.
+    pub(in crate::runtime) fn frame_timer_due(&self) -> bool {
+        self.frame_timers().min_by(f64::total_cmp).is_some_and(|due| due <= self.now_clock())
     }
 
     /// The next frame motion asks for at its own cadence (a loop's next step, a video's next
