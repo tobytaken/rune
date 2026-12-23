@@ -1,6 +1,7 @@
 //! Another process's accessibility element grafted under a keyed element
 //! (`rune::macos_accessibility_graft`), through AppKit itself, as VoiceOver asks: the keyed
-//! element's `accessibilityChildren` end with the graft, a hit test in it is its own, the
+//! element's `accessibilityChildren` end with the graft, a hit test in it is its own or
+//! the graft, as the app says, the
 //! window's focused element is the graft's while the keyed element has the focus, and the
 //! listener hears the keyed element as the graft's parent. A plain `NSAccessibilityElement`
 //! stands in for the other process's `NSAccessibilityRemoteUIElement`. Opens a native window, so
@@ -16,6 +17,7 @@ mod mac {
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2::msg_send;
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+    use rune::macos_accessibility_graft::Hit;
     use rune::*;
     use std::sync::{Mutex, OnceLock, mpsc};
     use std::time::Duration;
@@ -114,25 +116,28 @@ mod mac {
                         h.borrow_mut().push((key.to_owned(), std::ptr::from_ref(parent).addr()));
                     })));
                     let graft = stand_in();
-                    macos_accessibility_graft::set(SLOT, Some(&graft));
+                    macos_accessibility_graft::set(SLOT, Some(&graft), Hit::Element);
                     let graft_ptr = Retained::as_ptr(&graft).cast_mut();
                     let Some(slot) = find(view, SLOT, 0) else { return "no slot element".into() };
                     check(children(slot).last() == Some(&graft_ptr), "the slot's children end with the graft");
                     check(heard.borrow().first() == Some(&(SLOT.to_owned(), slot.addr())), "the listener heard the slot as the graft's parent");
                     check(macos_accessibility_graft::parent(SLOT).is_some_and(|p| Retained::as_ptr(&p).cast_mut() == slot), "parent() is the slot");
-                    // A hit test at the slot's middle, on Cocoa's screen, is the slot's own: answered
-                    // with another process's element, AppKit failed it in Kite.
+                    // A hit test at the slot's middle, on Cocoa's screen, is the slot's own, and the
+                    // graft once the app says its process goes on with it.
                     // SAFETY: NSAccessibility on the main thread.
                     unsafe {
                         let frame: NSRect = msg_send![slot, accessibilityFrame];
                         let middle = NSPoint::new(frame.origin.x + frame.size.width / 2.0, frame.origin.y + frame.size.height / 2.0);
                         let hit: *mut AnyObject = msg_send![view, accessibilityHitTest: middle];
                         check(hit == slot, "a hit test in the slot is the slot");
+                        macos_accessibility_graft::set(SLOT, Some(&graft), Hit::Graft);
+                        let hit: *mut AnyObject = msg_send![view, accessibilityHitTest: middle];
+                        check(hit == graft_ptr, "a hit test in the slot is the graft");
                     }
                     // Taken away, the slot has its own children again.
-                    macos_accessibility_graft::set(SLOT, None);
+                    macos_accessibility_graft::set(SLOT, None, Hit::Element);
                     check(!children(slot).contains(&graft_ptr), "taken away, the graft is no child");
-                    macos_accessibility_graft::set(SLOT, Some(&graft));
+                    macos_accessibility_graft::set(SLOT, Some(&graft), Hit::Element);
                     failures
                 }));
                 assert!(failures.is_empty(), "{failures}");
@@ -151,7 +156,7 @@ mod mac {
                         let answers: bool = msg_send![graft_ptr, respondsToSelector: objc2::sel!(accessibilityFocusedUIElement)];
                         if answers { msg_send![graft_ptr, accessibilityFocusedUIElement] } else { std::ptr::null_mut() }
                     };
-                    macos_accessibility_graft::set(SLOT, None);
+                    macos_accessibility_graft::set(SLOT, None, Hit::Element);
                     macos_accessibility_graft::set_parent_listener(None);
                     if focused == graft_ptr || (!graft_focus.is_null() && focused == graft_focus) { String::new() } else { format!("focused {focused:?}, the graft {graft_ptr:?}") }
                 }));

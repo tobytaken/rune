@@ -5,9 +5,11 @@
 // node of the part it shows. The node then answers for it:
 //
 // - its `accessibilityChildren` end with the graft;
-// - a hit test in the node is the node's own: in Kite, AppKit failed a hit test answered with
-//   the graft or with the graft's answer (kAXErrorIllegalArgument), so the node, which reads as
-//   the content's place, answers;
+// - a hit test in the node is the graft where the app says the other process goes on with it,
+//   and the node's own otherwise. AppKit answers assistive technology with a remote element and
+//   has it ask that element's own process for what lies at the point there, so this one waits
+//   for nothing. The other process's AppKit refuses (kAXErrorIllegalArgument), and the whole hit
+//   test with it, unless `+[NSAccessibilityRemoteUIElement setRemoteUIApp:]` is on there;
 // - while the node has the focus, the focused element is the graft's.
 //
 // The other process sets the node's element as its own element's parent, so that assistive
@@ -27,6 +29,8 @@ use std::{cell::RefCell, collections::HashMap, ffi::c_void, ptr::null_mut};
 
 struct Graft {
     element: Id<AnyObject>,
+    /// Whether its process goes on with a hit test in the node.
+    hit_tests: bool,
     /// The node's element AppKit last reached the graft through, as the listener heard it.
     parent: Option<WeakId<AnyObject>>,
 }
@@ -47,15 +51,20 @@ thread_local! {
 /// with it the next time AppKit asks, and, if AppKit reached the graft before, says its layout
 /// changed. The listener hears the parent again once AppKit reaches the new graft.
 ///
+/// `hit_tests` says that the element's process goes on with a hit test in the node (above), so
+/// the node answers one with the graft.
+///
 /// # Safety
 ///
 /// `element` is an Objective-C object, or null.
-pub unsafe fn set(author_id: &str, element: *mut c_void) {
+pub unsafe fn set(author_id: &str, element: *mut c_void, hit_tests: bool) {
     let element = unsafe { Id::retain(element.cast::<AnyObject>()) };
     let was = GRAFTS.with(|g| {
         let mut g = g.borrow_mut();
         match element {
-            Some(element) => g.insert(author_id.to_owned(), Graft { element, parent: None }),
+            Some(element) => {
+                g.insert(author_id.to_owned(), Graft { element, hit_tests, parent: None })
+            }
             None => g.remove(author_id),
         }
     });
@@ -133,6 +142,16 @@ pub(crate) fn under(author_id: Option<&str>, parent: &AnyObject) -> Option<Id<An
     Some(element)
 }
 
+/// The graft that answers a hit test in the node `author_id`, whose element is `parent`: the one
+/// under it, if its process goes on with hit tests.
+pub(crate) fn hit(author_id: Option<&str>, parent: &AnyObject) -> Option<Id<AnyObject>> {
+    let hit_tests = GRAFTS
+        .try_with(|g| Some(g.try_borrow().ok()?.get(author_id?)?.hit_tests))
+        .ok()
+        .flatten()?;
+    if hit_tests { under(author_id, parent) } else { None }
+}
+
 fn retained(object: &AnyObject) -> Id<AnyObject> {
     // SAFETY: `object` is a live Objective-C object; retaining it again is always sound.
     unsafe { Id::retain(object as *const AnyObject as *mut AnyObject) }.expect("non-null")
@@ -169,10 +188,10 @@ mod tests {
     #[test]
     fn a_graft_is_kept_by_its_author_id_and_taken_away_with_null() {
         let element = object();
-        unsafe { set("page-1", ptr(&element)) };
+        unsafe { set("page-1", ptr(&element), false) };
         assert_eq!(grafted("page-1"), ptr(&element));
         assert!(grafted("page-2").is_null());
-        unsafe { set("page-1", null_mut()) };
+        unsafe { set("page-1", null_mut(), false) };
         assert!(grafted("page-1").is_null());
     }
 
@@ -184,7 +203,7 @@ mod tests {
             h.borrow_mut().push((key.to_owned(), parent));
         })));
         let (element, slot, other) = (object(), object(), object());
-        unsafe { set("page-1", ptr(&element)) };
+        unsafe { set("page-1", ptr(&element), false) };
         assert!(under(Some("page-1"), &slot).is_some());
         assert!(under(Some("page-1"), &slot).is_some());
         assert!(under(Some("page-9"), &slot).is_none(), "no graft there");
@@ -200,7 +219,7 @@ mod tests {
             *heard.borrow().last().unwrap(),
             ("page-1".to_owned(), ptr(&other))
         );
-        unsafe { set("page-1", null_mut()) };
+        unsafe { set("page-1", null_mut(), false) };
         set_parent_listener(None);
     }
 }

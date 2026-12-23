@@ -168,7 +168,7 @@ const MACOS_GRAFT_RS: &str = include_str!("../../../../vendor/accesskit_macos/sr
 
 #[test]
 fn vendored_accesskit_macos_grafts_another_processs_element_and_patch_preserves_it() {
-    // A node's children end with its graft; its focus asks the graft
+    // A node's children end with its graft; its focus and its hit test ask the graft
     // (`rune::macos_accessibility_graft`).
     assert!(
         MACOS_NODE_RS.contains("crate::graft::under(author_id.as_deref(), this)")
@@ -180,13 +180,19 @@ fn vendored_accesskit_macos_grafts_another_processs_element_and_patch_preserves_
         "vendor/accesskit_macos/src/adapter.rs must hand a grafted node's focus to its graft"
     );
     assert!(
+        MACOS_ADAPTER_RS.contains("crate::graft::hit(author_id.as_deref(), parent)")
+            && MACOS_NODE_RS.contains("crate::graft::hit(author_id.as_deref(), this)"),
+        "vendor/accesskit_macos must answer a hit test in a grafted node with its graft, where the app says so"
+    );
+    assert!(
         MACOS_GRAFT_RS.contains("pub unsafe fn set(") && MACOS_GRAFT_RS.contains("pub fn set_parent_listener("),
         "vendor/accesskit_macos/src/graft.rs must keep the graft registry and its parent listener"
     );
     assert!(
         MACOS_PATCH.contains("+++ b/src/graft.rs")
             && MACOS_PATCH.contains("+        match crate::graft::under(author_id.as_deref(), this) {")
-            && MACOS_PATCH.contains("+                    let focused = crate::graft::focused(&graft);"),
+            && MACOS_PATCH.contains("+                    let focused = crate::graft::focused(&graft);")
+            && MACOS_PATCH.contains("+        if let Some(graft) = crate::graft::hit(author_id.as_deref(), parent) {"),
         "vendor/accesskit_macos.patch must carry the graft"
     );
 }

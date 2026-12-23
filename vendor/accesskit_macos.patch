@@ -39,7 +39,7 @@ index c378985..572358e 100644
 -[dev-dependencies.libtest-mimic]
 -version = "0.8.2"
 diff --git a/src/adapter.rs b/src/adapter.rs
-index 86b4b00..3655937 100644
+index 86b4b00..3830704 100644
 --- a/src/adapter.rs
 +++ b/src/adapter.rs
 @@ -16,9 +16,11 @@ use accesskit::{
@@ -270,6 +270,24 @@ index 86b4b00..3655937 100644
              if can_be_focused(&node) {
                  return Id::autorelease_return(context.get_or_create_platform_node(node.id()))
                      as *mut _;
+@@ -290,6 +422,16 @@ impl Adapter {
+         let root = state.root();
+         let point = from_ns_point(&view, &root, point);
+         let node = root.node_at_point(point, &filter).unwrap_or(root);
+-        Id::autorelease_return(context.get_or_create_platform_node(node.id())) as *mut _
++        // Rune (vendor/accesskit_macos.patch): in a node with another process's element grafted
++        // under it (graft.rs) whose process goes on with hit tests, the answer is that element,
++        // asked for outside the tree's borrow.
++        let platform_node = context.get_or_create_platform_node(node.id());
++        let author_id = node.author_id().map(str::to_owned);
++        drop(tree);
++        let parent: &AnyObject = &platform_node;
++        if let Some(graft) = crate::graft::hit(author_id.as_deref(), parent) {
++            return Id::autorelease_return(graft).cast();
++        }
++        Id::autorelease_return(platform_node) as *mut _
+     }
+ }
 diff --git a/src/context.rs b/src/context.rs
 index fe2f100..5f78bf7 100644
 --- a/src/context.rs
@@ -2168,10 +2186,10 @@ index 445419c..7dc7416 100644
 \ No newline at end of file
 diff --git a/src/graft.rs b/src/graft.rs
 new file mode 100644
-index 0000000..3c8bea5
+index 0000000..fc0a89b
 --- /dev/null
 +++ b/src/graft.rs
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,225 @@
 +// Rune (vendor/accesskit_macos.patch): another process's accessibility element grafted under a
 +// node of AccessKit's tree, by the node's author ID. An app that shows another process's content
 +// in part of its window (a browser whose pages draw in an engine process) grafts that content's
@@ -2179,9 +2197,11 @@ index 0000000..3c8bea5
 +// node of the part it shows. The node then answers for it:
 +//
 +// - its `accessibilityChildren` end with the graft;
-+// - a hit test in the node is the node's own: in Kite, AppKit failed a hit test answered with
-+//   the graft or with the graft's answer (kAXErrorIllegalArgument), so the node, which reads as
-+//   the content's place, answers;
++// - a hit test in the node is the graft where the app says the other process goes on with it,
++//   and the node's own otherwise. AppKit answers assistive technology with a remote element and
++//   has it ask that element's own process for what lies at the point there, so this one waits
++//   for nothing. The other process's AppKit refuses (kAXErrorIllegalArgument), and the whole hit
++//   test with it, unless `+[NSAccessibilityRemoteUIElement setRemoteUIApp:]` is on there;
 +// - while the node has the focus, the focused element is the graft's.
 +//
 +// The other process sets the node's element as its own element's parent, so that assistive
@@ -2201,6 +2221,8 @@ index 0000000..3c8bea5
 +
 +struct Graft {
 +    element: Id<AnyObject>,
++    /// Whether its process goes on with a hit test in the node.
++    hit_tests: bool,
 +    /// The node's element AppKit last reached the graft through, as the listener heard it.
 +    parent: Option<WeakId<AnyObject>>,
 +}
@@ -2221,15 +2243,20 @@ index 0000000..3c8bea5
 +/// with it the next time AppKit asks, and, if AppKit reached the graft before, says its layout
 +/// changed. The listener hears the parent again once AppKit reaches the new graft.
 +///
++/// `hit_tests` says that the element's process goes on with a hit test in the node (above), so
++/// the node answers one with the graft.
++///
 +/// # Safety
 +///
 +/// `element` is an Objective-C object, or null.
-+pub unsafe fn set(author_id: &str, element: *mut c_void) {
++pub unsafe fn set(author_id: &str, element: *mut c_void, hit_tests: bool) {
 +    let element = unsafe { Id::retain(element.cast::<AnyObject>()) };
 +    let was = GRAFTS.with(|g| {
 +        let mut g = g.borrow_mut();
 +        match element {
-+            Some(element) => g.insert(author_id.to_owned(), Graft { element, parent: None }),
++            Some(element) => {
++                g.insert(author_id.to_owned(), Graft { element, hit_tests, parent: None })
++            }
 +            None => g.remove(author_id),
 +        }
 +    });
@@ -2307,6 +2334,16 @@ index 0000000..3c8bea5
 +    Some(element)
 +}
 +
++/// The graft that answers a hit test in the node `author_id`, whose element is `parent`: the one
++/// under it, if its process goes on with hit tests.
++pub(crate) fn hit(author_id: Option<&str>, parent: &AnyObject) -> Option<Id<AnyObject>> {
++    let hit_tests = GRAFTS
++        .try_with(|g| Some(g.try_borrow().ok()?.get(author_id?)?.hit_tests))
++        .ok()
++        .flatten()?;
++    if hit_tests { under(author_id, parent) } else { None }
++}
++
 +fn retained(object: &AnyObject) -> Id<AnyObject> {
 +    // SAFETY: `object` is a live Objective-C object; retaining it again is always sound.
 +    unsafe { Id::retain(object as *const AnyObject as *mut AnyObject) }.expect("non-null")
@@ -2343,10 +2380,10 @@ index 0000000..3c8bea5
 +    #[test]
 +    fn a_graft_is_kept_by_its_author_id_and_taken_away_with_null() {
 +        let element = object();
-+        unsafe { set("page-1", ptr(&element)) };
++        unsafe { set("page-1", ptr(&element), false) };
 +        assert_eq!(grafted("page-1"), ptr(&element));
 +        assert!(grafted("page-2").is_null());
-+        unsafe { set("page-1", null_mut()) };
++        unsafe { set("page-1", null_mut(), false) };
 +        assert!(grafted("page-1").is_null());
 +    }
 +
@@ -2358,7 +2395,7 @@ index 0000000..3c8bea5
 +            h.borrow_mut().push((key.to_owned(), parent));
 +        })));
 +        let (element, slot, other) = (object(), object(), object());
-+        unsafe { set("page-1", ptr(&element)) };
++        unsafe { set("page-1", ptr(&element), false) };
 +        assert!(under(Some("page-1"), &slot).is_some());
 +        assert!(under(Some("page-1"), &slot).is_some());
 +        assert!(under(Some("page-9"), &slot).is_none(), "no graft there");
@@ -2374,7 +2411,7 @@ index 0000000..3c8bea5
 +            *heard.borrow().last().unwrap(),
 +            ("page-1".to_owned(), ptr(&other))
 +        );
-+        unsafe { set("page-1", null_mut()) };
++        unsafe { set("page-1", null_mut(), false) };
 +        set_parent_listener(None);
 +    }
 +}
@@ -3343,7 +3380,7 @@ index 0000000..8d2e642
 +    }
 +}
 diff --git a/src/node.rs b/src/node.rs
-index 7be2e59..c58b038 100644
+index 7be2e59..49f58a7 100644
 --- a/src/node.rs
 +++ b/src/node.rs
 @@ -11,7 +11,8 @@
@@ -4040,7 +4077,28 @@ index 7be2e59..c58b038 100644
  }
  
  declare_class!(
-@@ -514,7 +1141,10 @@ declare_class!(
+@@ -451,6 +1078,20 @@ declare_class!(
+             self.children_internal()
+         }
+ 
++        // Rune (vendor/accesskit_macos.patch): AppKit's own hit test of a view descends through
++        // its elements by their frames, and stops at a node with another process's element
++        // grafted under it (graft.rs), which has no frame in this process: that element is the
++        // answer where its process goes on with hit tests. Any other node answers as AppKit does.
++        #[method(accessibilityHitTest:)]
++        fn hit_test(&self, point: NSPoint) -> *mut AnyObject {
++            let author_id = self.resolve(|node| node.author_id().map(str::to_owned)).flatten();
++            let this: &AnyObject = self;
++            if let Some(graft) = crate::graft::hit(author_id.as_deref(), this) {
++                return Id::autorelease_return(graft);
++            }
++            unsafe { objc2::msg_send![super(self), accessibilityHitTest: point] }
++        }
++
+         #[method_id(accessibilityChildrenInNavigationOrder)]
+         fn children_in_navigation_order(&self) -> Option<Id<NSArray<PlatformNode>>> {
+             // For now, we assume the children are in navigation order.
+@@ -514,7 +1155,10 @@ declare_class!(
          #[method_id(accessibilityRoleDescription)]
          fn role_description(&self) -> Option<Id<NSString>> {
              self.resolve(|node| {
@@ -4052,7 +4110,7 @@ index 7be2e59..c58b038 100644
                      Some(NSString::from_str(role_description))
                  } else {
                      unsafe { msg_send_id![super(self), accessibilityRoleDescription] }
-@@ -755,6 +1385,10 @@ declare_class!(
+@@ -755,6 +1399,10 @@ declare_class!(
          #[method(accessibilityNumberOfCharacters)]
          fn number_of_characters(&self) -> NSInteger {
              self.resolve(|node| {
@@ -4063,7 +4121,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() {
                      node.document_range().end().to_global_utf16_index() as _
                  } else {
-@@ -767,6 +1401,9 @@ declare_class!(
+@@ -767,6 +1415,9 @@ declare_class!(
          #[method_id(accessibilitySelectedText)]
          fn selected_text(&self) -> Option<Id<NSString>> {
              self.resolve(|node| {
@@ -4073,7 +4131,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() {
                      if let Some(range) = node.text_selection() {
                          let text = range.text();
-@@ -781,6 +1418,10 @@ declare_class!(
+@@ -781,6 +1432,10 @@ declare_class!(
          #[method(accessibilitySelectedTextRange)]
          fn selected_text_range(&self) -> NSRange {
              self.resolve(|node| {
@@ -4084,7 +4142,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() {
                      if let Some(range) = node.text_selection() {
                          return to_ns_range(&range);
-@@ -794,6 +1435,10 @@ declare_class!(
+@@ -794,6 +1449,10 @@ declare_class!(
          #[method(accessibilityInsertionPointLineNumber)]
          fn insertion_point_line_number(&self) -> NSInteger {
              self.resolve(|node| {
@@ -4095,7 +4153,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() {
                      if let Some(pos) = node.text_selection_focus() {
                          return pos.to_line_index() as _;
-@@ -807,6 +1452,11 @@ declare_class!(
+@@ -807,6 +1466,11 @@ declare_class!(
          #[method(accessibilityRangeForLine:)]
          fn range_for_line(&self, line_index: NSInteger) -> NSRange {
              self.resolve(|node| {
@@ -4107,7 +4165,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() && line_index >= 0 {
                      if let Some(range) = node.line_range_from_index(line_index as _) {
                          return to_ns_range(&range);
-@@ -827,6 +1477,12 @@ declare_class!(
+@@ -827,6 +1491,12 @@ declare_class!(
                      }
                  };
  
@@ -4120,7 +4178,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() {
                      let point = from_ns_point(&view, node, point);
                      let pos = node.text_position_at_point(point);
-@@ -840,6 +1496,11 @@ declare_class!(
+@@ -840,6 +1510,11 @@ declare_class!(
          #[method_id(accessibilityStringForRange:)]
          fn string_for_range(&self, range: NSRange) -> Option<Id<NSString>> {
              self.resolve(|node| {
@@ -4132,7 +4190,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() {
                      if let Some(range) = from_ns_range(node, range) {
                          let text = range.text();
-@@ -854,97 +1515,43 @@ declare_class!(
+@@ -854,97 +1529,43 @@ declare_class!(
          #[method_id(accessibilityAttributedStringForRange:)]
          fn attributed_string_for_range(&self, range: NSRange) -> Option<Id<NSAttributedString>> {
              self.resolve(|node| {
@@ -4262,7 +4320,7 @@ index 7be2e59..c58b038 100644
                              unsafe { result.appendAttributedString(&part) };
                              None
                          });
-@@ -967,6 +1574,15 @@ declare_class!(
+@@ -967,6 +1588,15 @@ declare_class!(
                      }
                  };
  
@@ -4278,7 +4336,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() {
                      if let Some(range) = from_ns_range(node, range) {
                          let rects = range.bounding_boxes();
-@@ -985,6 +1601,10 @@ declare_class!(
+@@ -985,6 +1615,10 @@ declare_class!(
          #[method(accessibilityLineForIndex:)]
          fn line_for_index(&self, index: NSInteger) -> NSInteger {
              self.resolve(|node| {
@@ -4289,7 +4347,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() && index >= 0 {
                      if let Some(pos) = node.text_position_from_global_utf16_index(index as _) {
                          return pos.to_line_index() as _;
-@@ -998,6 +1618,10 @@ declare_class!(
+@@ -998,6 +1632,10 @@ declare_class!(
          #[method(accessibilityRangeForIndex:)]
          fn range_for_index(&self, index: NSInteger) -> NSRange {
              self.resolve(|node| {
@@ -4300,7 +4358,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() && index >= 0 {
                      if let Some(pos) = node.text_position_from_global_utf16_index(index as _) {
                          return to_ns_range_for_character(&pos);
-@@ -1011,6 +1635,12 @@ declare_class!(
+@@ -1011,6 +1649,12 @@ declare_class!(
          #[method(accessibilityStyleRangeForIndex:)]
          fn style_range_for_index(&self, index: NSInteger) -> NSRange {
              self.resolve(|node| {
@@ -4313,7 +4371,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() && index >= 0 {
                      if let Some(pos) = node.text_position_from_global_utf16_index(index as _) {
                          let start = if pos.is_format_start() {
-@@ -1018,9 +1648,43 @@ declare_class!(
+@@ -1018,9 +1662,43 @@ declare_class!(
                          } else {
                              pos.backward_to_format_start()
                          };
@@ -4360,7 +4418,7 @@ index 7be2e59..c58b038 100644
                      }
                  }
                  NSRange::new(0, 0)
-@@ -1031,6 +1695,19 @@ declare_class!(
+@@ -1031,6 +1709,19 @@ declare_class!(
          #[method(setAccessibilitySelectedTextRange:)]
          fn set_selected_text_range(&self, range: NSRange) {
              self.resolve_with_context(|node, tree, context| {
@@ -4380,7 +4438,7 @@ index 7be2e59..c58b038 100644
                  if node.supports_text_ranges() {
                      if let Some(range) = from_ns_range(node, range) {
                          if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
-@@ -1096,6 +1773,8 @@ declare_class!(
+@@ -1096,6 +1787,8 @@ declare_class!(
                      return Some(NSString::from_str(node.braille_role_description().unwrap()))
                  } else if attr == ns_string!("AXDOMIdentifier") && node.has_html_id() {
                      return Some(NSString::from_str(node.html_id().unwrap()))
@@ -4389,7 +4447,7 @@ index 7be2e59..c58b038 100644
                  }
  
                  None
-@@ -1103,15 +1782,136 @@ declare_class!(
+@@ -1103,15 +1796,136 @@ declare_class!(
              .flatten()
          }
  
@@ -4530,7 +4588,7 @@ index 7be2e59..c58b038 100644
                      .map(|child| context.get_or_create_platform_node(child.id()))
                      .collect::<Vec<Id<PlatformNode>>>();
                  Some(NSArray::from_vec(platform_nodes))
-@@ -1126,8 +1926,8 @@ declare_class!(
+@@ -1126,8 +1940,8 @@ declare_class!(
                  if !wrapper.is_container_with_selectable_children() {
                      return None;
                  }
@@ -4541,7 +4599,7 @@ index 7be2e59..c58b038 100644
                      .filter(|item| item.is_selected() == Some(true))
                      .map(|child| context.get_or_create_platform_node(child.id()))
                      .collect::<Vec<Id<PlatformNode>>>();
-@@ -1204,6 +2004,49 @@ declare_class!(
+@@ -1204,6 +2018,49 @@ declare_class!(
          // of the legacy methods below only needs to cover actions not already
          // handled by the newer methods.
  
@@ -4591,7 +4649,7 @@ index 7be2e59..c58b038 100644
          #[method_id(accessibilityActionNames)]
          fn action_names(&self) -> Id<NSArray<NSString>> {
              let mut result = vec![];
-@@ -1211,6 +2054,11 @@ declare_class!(
+@@ -1211,6 +2068,11 @@ declare_class!(
                  if node.supports_action(Action::ScrollIntoView, &filter) {
                      result.push(ns_string!(SCROLL_TO_VISIBLE_ACTION).copy());
                  }
@@ -4603,7 +4661,7 @@ index 7be2e59..c58b038 100644
              });
              NSArray::from_vec(result)
          }
-@@ -1227,6 +2075,21 @@ declare_class!(
+@@ -1227,6 +2089,21 @@ declare_class!(
                              data: None,
                          });
                      }
@@ -4625,7 +4683,7 @@ index 7be2e59..c58b038 100644
                  }
              });
          }
-@@ -1260,7 +2123,7 @@ declare_class!(
+@@ -1260,7 +2137,7 @@ declare_class!(
                      || selector == sel!(accessibilityStyleRangeForIndex:)
                      || selector == sel!(setAccessibilitySelectedTextRange:)
                  {
@@ -4634,7 +4692,7 @@ index 7be2e59..c58b038 100644
                  }
                  if selector == sel!(setAccessibilityValue:) {
                      return (node.supports_text_ranges() && !node.is_read_only()) || node.supports_action(Action::SetValue, &filter);
-@@ -1269,11 +2132,30 @@ declare_class!(
+@@ -1269,11 +2146,30 @@ declare_class!(
                      let wrapper = NodeWrapper(node);
                      return wrapper.is_item_like();
                  }
@@ -4669,7 +4727,7 @@ index 7be2e59..c58b038 100644
                  }
                  if selector == sel!(setAccessibilitySelected:)
                      || selector == sel!(accessibilityPerformPick)
-@@ -1293,10 +2175,29 @@ declare_class!(
+@@ -1293,10 +2189,29 @@ declare_class!(
                      return node.has_braille_label()
                          || node.has_braille_role_description()
                          || node.has_html_id()
@@ -4699,7 +4757,7 @@ index 7be2e59..c58b038 100644
                  selector == sel!(accessibilityParent)
                      || selector == sel!(accessibilityChildren)
                      || selector == sel!(accessibilityChildrenInNavigationOrder)
-@@ -1332,7 +2233,11 @@ declare_class!(
+@@ -1332,7 +2247,11 @@ declare_class!(
  
  impl PlatformNode {
      pub(crate) fn new(context: Weak<Context>, node_id: FullNodeId) -> Id<Self> {
@@ -4712,7 +4770,7 @@ index 7be2e59..c58b038 100644
  
          unsafe { msg_send_id![super(this), init] }
      }
-@@ -1341,11 +2246,17 @@ impl PlatformNode {
+@@ -1341,11 +2260,17 @@ impl PlatformNode {
      where
          F: FnOnce(&NodeRef, &Tree, &Rc<Context>) -> T,
      {
@@ -4735,7 +4793,7 @@ index 7be2e59..c58b038 100644
      }
  
      fn resolve<F, T>(&self, f: F) -> Option<T>
-@@ -1356,12 +2267,1403 @@ impl PlatformNode {
+@@ -1356,12 +2281,1437 @@ impl PlatformNode {
      }
  
      fn children_internal(&self) -> Option<Id<NSArray<PlatformNode>>> {
@@ -6120,7 +6178,7 @@ index 7be2e59..c58b038 100644
 +        crate::graft::set_parent_listener(Some(Box::new(move |key, parent| {
 +            h.borrow_mut().push((key.to_owned(), parent as *const AnyObject));
 +        })));
-+        unsafe { crate::graft::set("graft-slot", Id::as_ptr(&element) as *mut _) };
++        unsafe { crate::graft::set("graft-slot", Id::as_ptr(&element) as *mut _, false) };
 +
 +        let slot = platform_node(&ctx, NodeId(1));
 +        let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&slot, accessibilityChildren] };
@@ -6136,10 +6194,44 @@ index 7be2e59..c58b038 100644
 +        let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&other, accessibilityChildren] };
 +        assert_eq!(children.len(), 0, "no graft under another node");
 +
-+        unsafe { crate::graft::set("graft-slot", std::ptr::null_mut()) };
++        unsafe { crate::graft::set("graft-slot", std::ptr::null_mut(), false) };
 +        let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&slot, accessibilityChildren] };
 +        assert_eq!(children.len(), 1, "the graft taken away");
 +        crate::graft::set_parent_listener(None);
++    }
++
++    // AppKit's own hit test of a view descends through its elements by their frames, and so stops
++    // at a grafted node: another process's element has no frame here. The node answers with its
++    // graft where that process goes on with the hit test, and with itself otherwise.
++    #[test]
++    fn a_hit_test_in_a_grafted_node_is_the_graft_where_its_process_goes_on_with_it() {
++        let mut root = Node::new(Role::Window);
++        root.set_children(vec![NodeId(1), NodeId(2)]);
++        let mut slot = Node::new(Role::Document);
++        slot.set_author_id("graft-hit-slot");
++        let mut other = Node::new(Role::Document);
++        other.set_author_id("graft-hit-other");
++        let (ctx, _) = make_context(TreeUpdate {
++            nodes: vec![(NodeId(0), root), (NodeId(1), slot), (NodeId(2), other)],
++            tree: Some(TreeInfo::new(NodeId(0))),
++            tree_id: TreeId::ROOT,
++            focus: NodeId(0),
++        });
++        let element: Id<AnyObject> = unsafe {
++            let e: Id<NSObject> = msg_send_id![objc2::class!(NSAccessibilityElement), new];
++            Id::into_super(e)
++        };
++        let graft = Id::as_ptr(&element) as *mut std::ffi::c_void;
++        let hit = |id: u64| -> *mut AnyObject {
++            let node = platform_node(&ctx, NodeId(id));
++            unsafe { msg_send![&node, accessibilityHitTest: NSPoint::new(10.0, 10.0)] }
++        };
++        unsafe { crate::graft::set("graft-hit-slot", graft, true) };
++        assert!(std::ptr::eq(hit(1), &*element), "the grafted node answers with its graft");
++        assert!(!std::ptr::eq(hit(2), &*element), "another node answers as AppKit does");
++        unsafe { crate::graft::set("graft-hit-slot", graft, false) };
++        assert!(!std::ptr::eq(hit(1), &*element), "a process that doesn't go on isn't asked");
++        unsafe { crate::graft::set("graft-hit-slot", std::ptr::null_mut(), false) };
      }
  }
 diff --git a/src/subclass.rs b/src/subclass.rs

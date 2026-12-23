@@ -19,8 +19,9 @@
 # NSAccessibilityPostNotificationWithUserInfo with AXTextStateChangeType, AXTextSelectionDirection,
 # AXTextSelectionGranularity, AXTextStateSync, AXTextSelectionChangedFocus, AXTextChangeElement,
 # and AXTextEditType for VoiceOver; and another process's accessibility element grafted under a
-# node by its author ID (src/graft.rs: the node's last child and its focus, with a
-# listener for the node's element as the graft's parent, for `rune::macos_accessibility_graft`)).
+# node by its author ID (src/graft.rs: the node's last child, its focus and, where the app says so,
+# the answer to a hit test in it, with a listener for the node's element as the graft's parent, for
+# `rune::macos_accessibility_graft`)).
 # Run it when
 # AccessKit is bumped, then build: a patch that no longer applies fails here, and the change goes
 # back in by hand. If upstream AccessKit takes the change, delete vendor/accesskit_macos and point

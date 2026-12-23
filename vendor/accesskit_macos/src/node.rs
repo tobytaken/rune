@@ -1078,6 +1078,20 @@ declare_class!(
             self.children_internal()
         }
 
+        // Rune (vendor/accesskit_macos.patch): AppKit's own hit test of a view descends through
+        // its elements by their frames, and stops at a node with another process's element
+        // grafted under it (graft.rs), which has no frame in this process: that element is the
+        // answer where its process goes on with hit tests. Any other node answers as AppKit does.
+        #[method(accessibilityHitTest:)]
+        fn hit_test(&self, point: NSPoint) -> *mut AnyObject {
+            let author_id = self.resolve(|node| node.author_id().map(str::to_owned)).flatten();
+            let this: &AnyObject = self;
+            if let Some(graft) = crate::graft::hit(author_id.as_deref(), this) {
+                return Id::autorelease_return(graft);
+            }
+            unsafe { objc2::msg_send![super(self), accessibilityHitTest: point] }
+        }
+
         #[method_id(accessibilityChildrenInNavigationOrder)]
         fn children_in_navigation_order(&self) -> Option<Id<NSArray<PlatformNode>>> {
             // For now, we assume the children are in navigation order.
@@ -3645,7 +3659,7 @@ mod tests {
         crate::graft::set_parent_listener(Some(Box::new(move |key, parent| {
             h.borrow_mut().push((key.to_owned(), parent as *const AnyObject));
         })));
-        unsafe { crate::graft::set("graft-slot", Id::as_ptr(&element) as *mut _) };
+        unsafe { crate::graft::set("graft-slot", Id::as_ptr(&element) as *mut _, false) };
 
         let slot = platform_node(&ctx, NodeId(1));
         let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&slot, accessibilityChildren] };
@@ -3661,9 +3675,43 @@ mod tests {
         let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&other, accessibilityChildren] };
         assert_eq!(children.len(), 0, "no graft under another node");
 
-        unsafe { crate::graft::set("graft-slot", std::ptr::null_mut()) };
+        unsafe { crate::graft::set("graft-slot", std::ptr::null_mut(), false) };
         let children: Id<NSArray<AnyObject>> = unsafe { msg_send_id![&slot, accessibilityChildren] };
         assert_eq!(children.len(), 1, "the graft taken away");
         crate::graft::set_parent_listener(None);
+    }
+
+    // AppKit's own hit test of a view descends through its elements by their frames, and so stops
+    // at a grafted node: another process's element has no frame here. The node answers with its
+    // graft where that process goes on with the hit test, and with itself otherwise.
+    #[test]
+    fn a_hit_test_in_a_grafted_node_is_the_graft_where_its_process_goes_on_with_it() {
+        let mut root = Node::new(Role::Window);
+        root.set_children(vec![NodeId(1), NodeId(2)]);
+        let mut slot = Node::new(Role::Document);
+        slot.set_author_id("graft-hit-slot");
+        let mut other = Node::new(Role::Document);
+        other.set_author_id("graft-hit-other");
+        let (ctx, _) = make_context(TreeUpdate {
+            nodes: vec![(NodeId(0), root), (NodeId(1), slot), (NodeId(2), other)],
+            tree: Some(TreeInfo::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(0),
+        });
+        let element: Id<AnyObject> = unsafe {
+            let e: Id<NSObject> = msg_send_id![objc2::class!(NSAccessibilityElement), new];
+            Id::into_super(e)
+        };
+        let graft = Id::as_ptr(&element) as *mut std::ffi::c_void;
+        let hit = |id: u64| -> *mut AnyObject {
+            let node = platform_node(&ctx, NodeId(id));
+            unsafe { msg_send![&node, accessibilityHitTest: NSPoint::new(10.0, 10.0)] }
+        };
+        unsafe { crate::graft::set("graft-hit-slot", graft, true) };
+        assert!(std::ptr::eq(hit(1), &*element), "the grafted node answers with its graft");
+        assert!(!std::ptr::eq(hit(2), &*element), "another node answers as AppKit does");
+        unsafe { crate::graft::set("graft-hit-slot", graft, false) };
+        assert!(!std::ptr::eq(hit(1), &*element), "a process that doesn't go on isn't asked");
+        unsafe { crate::graft::set("graft-hit-slot", std::ptr::null_mut(), false) };
     }
 }

@@ -2,12 +2,13 @@
 //! that shows another process's content in part of its window (a browser whose pages an engine
 //! process draws) grafts that content's element, an `NSAccessibilityRemoteUIElement` made from the
 //! other process's token, under the element of the part it shows, by its key ([`set`]). That
-//! element then answers for it, so VoiceOver walks into it and follows its focus:
+//! element then answers for it, so VoiceOver walks into it, follows its focus and hit-tests it:
 //!
 //! - its children end with the graft;
 //! - while it has the focus, the focused element is the graft's;
-//! - a hit test in it is its own: answered with another process's element, AppKit failed the hit
-//!   test (`kAXErrorIllegalArgument`), so the element, which reads as the content's place, answers.
+//! - a hit test in it is the graft ([`Hit::Graft`]), as VoiceOver following the pointer asks.
+//!   VoiceOver then asks the other process itself what lies there, so the app waits for nothing;
+//!   or it's the element's own ([`Hit::Element`]).
 //!
 //! The other process makes the element under the key its own element's parent, so assistive
 //! technology walks back out: the listener ([`set_parent_listener`]) hears which element that is,
@@ -28,12 +29,23 @@ use objc2::runtime::AnyObject;
 /// (`+[NSAccessibilityRemoteUIElement remoteTokenForLocalUIElement:]`), or queues the work.
 pub type ParentListener = dyn FnMut(&str, &AnyObject);
 
-/// Grafts `element` under the element keyed `key`, in every window, in place of what was there;
-/// `None` takes the graft away.
-pub fn set(key: &str, element: Option<&AnyObject>) {
+/// What answers a hit test in an element with a graft.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    /// The element itself, which reads as the content's place.
+    Element,
+    /// The graft, whose process goes on with the hit test. AppKit refuses there
+    /// (`kAXErrorIllegalArgument`), and fails the whole hit test, unless that process has said
+    /// that another app shows its elements (`+[NSAccessibilityRemoteUIElement setRemoteUIApp:]`).
+    Graft,
+}
+
+/// Grafts `element` under the element keyed `key`, in every window, in place of what was there,
+/// with `hit` answering a hit test in it; `None` takes the graft away.
+pub fn set(key: &str, element: Option<&AnyObject>, hit: Hit) {
     let element = element.map_or(std::ptr::null_mut(), |e| std::ptr::from_ref(e).cast_mut().cast::<c_void>());
     // SAFETY: `element` is an Objective-C object or null; the adapter retains it.
-    unsafe { accesskit_macos::graft::set(key, element) };
+    unsafe { accesskit_macos::graft::set(key, element, hit == Hit::Graft) };
 }
 
 /// The element grafted under the element keyed `key`, if any.
