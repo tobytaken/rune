@@ -13,7 +13,8 @@
 # calls them from a background thread while the process queries itself and the main thread may hold
 # that borrow, which raced or aborted; and those three methods keeping visible native AppKit
 # subviews (such as an embedded WKWebView) in accessibilityChildren, accessibilityHitTest:, and
-# accessibilityFocusedUIElement alongside AccessKit's own tree; and Adapter/SubclassingAdapter
+# accessibilityFocusedUIElement alongside AccessKit's own tree, which AppKit doesn't hit-test itself: it
+# would take the node at the back; and Adapter/SubclassingAdapter
 # activate_placeholder/deactivate hooks for host-driven NSApplication AXManualAccessibility /
 # AXEnhancedUserInterface lazy activation and deactivation; and AXSelectedTextChanged posted via
 # NSAccessibilityPostNotificationWithUserInfo with AXTextStateChangeType, AXTextSelectionDirection,

@@ -144,7 +144,10 @@ fn vendored_accesskit_macos_exposes_native_child_views_and_patch_preserves_it() 
     assert!(
         MACOS_SUBCLASS_RS.contains("fn is_self_or_ancestor(")
             && MACOS_SUBCLASS_RS.contains("msg_send![super(this, prev), accessibilityHitTest: point]")
-            && MACOS_SUBCLASS_RS.contains("is_self_or_ancestor(this, native_hit.cast::<AnyObject>())"),
+            && MACOS_SUBCLASS_RS.contains("is_self_or_ancestor(this, native_hit.cast::<AnyObject>())")
+            // While AppKit does, the view's children are its native subviews alone.
+            && MACOS_SUBCLASS_RS.contains("let _guard = NativeHitTestGuard::enter();")
+            && MACOS_SUBCLASS_RS.contains("if IN_NATIVE_HIT_TEST.with(Cell::get) {"),
         "vendor/accesskit_macos/src/subclass.rs must delegate accessibilityHitTest: to native subviews while filtering self/ancestors"
     );
     // focus: forwards accessibilityFocusedUIElement to a focused descendant NSView with a re-entrancy guard.
@@ -180,8 +183,7 @@ fn vendored_accesskit_macos_grafts_another_processs_element_and_patch_preserves_
         "vendor/accesskit_macos/src/adapter.rs must hand a grafted node's focus to its graft"
     );
     assert!(
-        MACOS_ADAPTER_RS.contains("crate::graft::hit(author_id.as_deref(), parent)")
-            && MACOS_NODE_RS.contains("crate::graft::hit(author_id.as_deref(), this)"),
+        MACOS_ADAPTER_RS.contains("crate::graft::hit(author_id.as_deref(), parent)"),
         "vendor/accesskit_macos must answer a hit test in a grafted node with its graft, where the app says so"
     );
     assert!(

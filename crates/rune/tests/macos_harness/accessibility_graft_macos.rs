@@ -1,7 +1,7 @@
 //! Another process's accessibility element grafted under a keyed element
 //! (`rune::macos_accessibility_graft`), through AppKit itself, as VoiceOver asks: the keyed
 //! element's `accessibilityChildren` end with the graft, a hit test in it is its own or
-//! the graft, as the app says, the
+//! the graft, as the app says, and one where another element lies over it is that element's, the
 //! window's focused element is the graft's while the keyed element has the focus, and the
 //! listener hears the keyed element as the graft's parent. A plain `NSAccessibilityElement`
 //! stands in for the other process's `NSAccessibilityRemoteUIElement`. Opens a native window, so
@@ -23,6 +23,8 @@ mod mac {
     use std::time::Duration;
 
     const SLOT: &str = "graft-slot";
+    /// Lies over the slot's right half, as a card over the page does.
+    const OVER: &str = "over-slot";
 
     struct State;
 
@@ -32,6 +34,7 @@ mod mac {
         col().w_full().h_full().gap(8.0).padding(12.0)
             .child(row().key("before").role("button").focusable(true).child(text("Before")))
             .child(el().key(SLOT).role("document").label("Example page").focusable(true).tab_index(-1).w(200.0).h(120.0))
+            .child(el().key(OVER).role("button").label("Over").pin(Some(160.0), Some(0.0), None, Some(0.0)).w(100.0))
     }
 
     fn view_ptr(window: &WindowHandle) -> *mut AnyObject {
@@ -133,6 +136,9 @@ mod mac {
                         macos_accessibility_graft::set(SLOT, Some(&graft), Hit::Graft);
                         let hit: *mut AnyObject = msg_send![view, accessibilityHitTest: middle];
                         check(hit == graft_ptr, "a hit test in the slot is the graft");
+                        let right = NSPoint::new(frame.origin.x + frame.size.width - 10.0, middle.y);
+                        let hit: *mut AnyObject = msg_send![view, accessibilityHitTest: right];
+                        check(find(view, OVER, 0) == Some(hit), "a hit test in what lies over the slot is that's");
                     }
                     // Taken away, the slot has its own children again.
                     macos_accessibility_graft::set(SLOT, None, Hit::Element);

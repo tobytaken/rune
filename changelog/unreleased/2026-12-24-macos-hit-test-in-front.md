@@ -1,0 +1,1 @@
+- macOS: a hit test of a window's accessibility tree answers the element in front where elements overlap. AppKit went through the tree first and took the one at the back, so VoiceOver following the pointer read the page under a card.

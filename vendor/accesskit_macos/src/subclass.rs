@@ -174,6 +174,8 @@ unsafe fn is_self_or_ancestor(view: &NSView, candidate: *const AnyObject) -> boo
 
 thread_local! {
     static IN_NATIVE_FOCUS: Cell<bool> = const { Cell::new(false) };
+    // Rune (vendor/accesskit_macos.patch): while AppKit hit-tests the native subviews.
+    static IN_NATIVE_HIT_TEST: Cell<bool> = const { Cell::new(false) };
     // Rune (vendor/accesskit_macos.patch): suppresses self-triggered AppKit selector callbacks
     // (such as `NSAccessibilityUnignoredAncestor` inside `NSAccessibilityPostNotification`)
     // while Rune raises events, deactivates, or drops an adapter, and prevents re-activating an
@@ -186,6 +188,20 @@ struct NativeFocusGuard;
 impl Drop for NativeFocusGuard {
     fn drop(&mut self) {
         IN_NATIVE_FOCUS.with(|flag| flag.set(false));
+    }
+}
+
+struct NativeHitTestGuard(bool);
+
+impl NativeHitTestGuard {
+    fn enter() -> Self {
+        Self(IN_NATIVE_HIT_TEST.with(|flag| flag.replace(true)))
+    }
+}
+
+impl Drop for NativeHitTestGuard {
+    fn drop(&mut self) {
+        IN_NATIVE_HIT_TEST.with(|flag| flag.set(self.0));
     }
 }
 
@@ -270,6 +286,9 @@ unsafe extern "C" fn children(this: &NSView, _cmd: Sel) -> *mut NSArray<NSObject
         return unsafe { msg_send![super(this, prev_class(this)), accessibilityChildren] };
     };
     let prev = associated.ivars().prev_class;
+    if IN_NATIVE_HIT_TEST.with(Cell::get) {
+        return unsafe { msg_send![super(this, prev), accessibilityChildren] };
+    }
     let ak_children = {
         let Ok(mut state) = associated.ivars().state.try_borrow_mut() else {
             return unsafe { msg_send![super(this, prev), accessibilityChildren] };
@@ -330,9 +349,13 @@ unsafe extern "C" fn hit_test(this: &NSView, _cmd: Sel, point: NSPoint) -> *mut 
     let prev = associated.ivars().prev_class;
     // Rune (vendor/accesskit_macos.patch): let AppKit hit-test visible native subviews first
     // so points inside a native child view (e.g. `WKWebView`) resolve inside that view rather
-    // than falling into AccessKit's tree beneath it.
-    let native_hit: *mut NSObject =
-        unsafe { msg_send![super(this, prev), accessibilityHitTest: point] };
+    // than falling into AccessKit's tree beneath it. AppKit goes through `accessibilityChildren`
+    // and takes the first that lies there, so it's given the native subviews alone: among
+    // AccessKit's nodes that would be the one at the back, where the adapter finds the one in front.
+    let native_hit: *mut NSObject = {
+        let _guard = NativeHitTestGuard::enter();
+        unsafe { msg_send![super(this, prev), accessibilityHitTest: point] }
+    };
     if !native_hit.is_null() && !unsafe { is_self_or_ancestor(this, native_hit.cast::<AnyObject>()) }
     {
         return native_hit;
