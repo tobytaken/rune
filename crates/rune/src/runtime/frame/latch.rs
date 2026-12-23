@@ -212,6 +212,7 @@ impl RuntimeCore {
         self.shell_request = self.shell_request.max(tx.take_cold(|cold| &mut cold.shell));
         self.host.user_close_request |= tx.take_cold(|cold| &mut cold.user_close_request);
         self.host.urgent_frame |= tx.take_cold(|cold| &mut cold.urgent_frame);
+        self.host.start_gpu |= tx.take_cold(|cold| &mut cold.start_gpu);
         if let Some(max) = tx.take_cold(|cold| &mut cold.hold_frame) {
             self.host.hold_frame = crate::window::frame_hold::merge_hold_duration(self.host.hold_frame, max);
         }

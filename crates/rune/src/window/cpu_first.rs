@@ -37,7 +37,8 @@
 ///   pooled software GPU, staying gracefully on `CpuPainter` if no GPU device can be created at all.
 ///   Hardware GPU machines, transparent windows, overlays, pinned `WGPU_ADAPTER_NAME` adapters, and
 ///   [`CpuFirst::Off`] are unchanged.
-/// - **Linux**: applies to visible opaque windows that do not already hold a GPU device. Under
+/// - **Linux**: applies to visible opaque windows that do not already hold a GPU device, and on
+///   Wayland to transparent ones an app lets start here ([`CpuStart::transparent`]). Under
 ///   [`CpuFirst::Only`], background GPU handover does not start on idle and cosmetic modifiers
 ///   paint degraded on `CpuPainter` on both frame 1 and mid-session without starting a GPU; hard
 ///   GPU content still triggers GPU handover. Under [`CpuFirst::Auto`] with `WGPU_ADAPTER_NAME`
@@ -48,7 +49,7 @@
 ///   Under [`CpuFirst::Gpu`], opaque windows still open on `CpuPainter` and start background GPU
 ///   handover on idle, but never defer software adapters (`lavapipe`/`llvmpipe`), handing over once
 ///   ready and staying gracefully on `CpuPainter` if no GPU device can be created at all.
-///   Transparent windows open on the GPU whenever a GPU surface can be made; under
+///   Other transparent windows open on the GPU whenever a GPU surface can be made; under
 ///   [`CpuFirst::Auto`], [`CpuFirst::Gpu`], or [`CpuFirst::Only`] with automatic adapter selection
 ///   (`WGPU_ADAPTER_NAME` unset), if pre-swapchain GPU startup fails (for example, no Vulkan driver
 ///   is installed), a
@@ -571,7 +572,8 @@ pub(in crate::window) fn painter_threads() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 12)
 }
 
-/// Whether a desktop window opens on the CPU: an opaque window without its own GPU, following
+/// Whether a desktop window opens on the CPU: an opaque window, or a transparent one whose app
+/// lets it (`CpuStart::transparent`), without its own GPU, following
 /// [`Host::effective_cpu_first`] (`RUNE_CPU_FIRST` overrides `App::cpu_first` /
 /// `WindowSpec::cpu_first`).
 #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -582,9 +584,13 @@ pub(in crate::window) fn opens_on_cpu(host: &crate::window::host::Host) -> bool 
         .upgrade()
         .filter(|gpu| !gpu.is_lost())
         .map(|gpu| gpu.adapter.get_info().device_type);
+    #[cfg(target_os = "linux")]
+    let waits_for_gpu = host.cpu_start.transparent_waits_for_gpu(host.options.transparent, host.wayland);
+    #[cfg(target_os = "windows")]
+    let waits_for_gpu = host.options.transparent;
     host.effective_cpu_first().opens_on_cpu_with_pool(
         crate::gpu::pick::env_policy(),
-        host.options.transparent,
+        waits_for_gpu,
         host.gpu.is_some() || host.has_parked_gpu() || host.initial_gpu.is_some(),
         pool_gpu,
     )
@@ -727,6 +733,9 @@ pub(in crate::window) fn monitor_frame_interval(refresh_mhz: Option<u32>) -> std
 pub(in crate::window) mod frame_host;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 pub(in crate::window) mod gate;
+mod start;
+
+pub use start::CpuStart;
 
 #[cfg(test)]
 #[path = "cpu_first_tests.rs"]

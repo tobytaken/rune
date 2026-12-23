@@ -160,6 +160,9 @@ pub(crate) struct Host {
     pub(in crate::window) release_gpu: bool,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     pub(in crate::window) cpu_first: crate::CpuFirst,
+    /// `App::cpu_start` / `WindowSpec::cpu_start`.
+    #[cfg(target_os = "linux")]
+    pub(in crate::window) cpu_start: crate::CpuStart,
     pub(in crate::window) keyboard_dispatch: crate::KeyboardDispatch,
     pub(in crate::window) pointer_dispatch: crate::PointerDispatch,
     #[cfg(target_os = "windows")]

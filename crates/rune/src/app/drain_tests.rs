@@ -152,3 +152,19 @@ fn wake_urgent_and_update_urgent_coalesce_and_consume_once() {
     assert_eq!(rt.state, 12);
     assert!(rt.core_mut().take_urgent_frame());
 }
+
+#[test]
+fn an_update_can_ask_for_the_gpu_a_window_holds_back() {
+    let shared = Arc::new(Shared::<u32>::default());
+    let handle = AppHandle { shared: shared.clone() };
+    let mut rt = Runtime::new(0u32, |_: &u32, _: &mut Cx<u32>| el(), (100.0, 100.0), Env::default());
+
+    handle.update(|_, _| {});
+    shared.drain_window(&mut rt, |_| {});
+    assert!(!rt.core_mut().take_start_gpu());
+
+    handle.update(|_, tx| tx.start_gpu());
+    shared.drain_window(&mut rt, |_| {});
+    assert!(rt.core_mut().take_start_gpu());
+    assert!(!rt.core_mut().take_start_gpu(), "the host takes it once");
+}

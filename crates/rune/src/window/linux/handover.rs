@@ -10,8 +10,9 @@
 //! surface keeps its buffer until the next is committed, on X11 a window keeps its pixels.
 //!
 //! One side at a time may send the window's pixels to the display, and the window changes sides
-//! once, at one point, on the UI thread: `SurfaceMode::switch` in `Host::gpu_ready`, before the
-//! Vulkan surface is made. The switch retires the CPU's frames (`platform::cpu_frames::Retired`
+//! once, on the UI thread, before the Vulkan surface is made: `SurfaceMode::switch` in
+//! `Host::gpu_ready`, or `switch_to_shared` where another window has a GPU already (`shared_gpu`).
+//! The switch retires the CPU's frames (`platform::cpu_frames::Retired`
 //! can send nothing), so no resize, scale change, redraw, timer or input that comes after it can
 //! put a CPU frame beside the driver's swap chain. On a Wayland compositor with explicit
 //! synchronization that would be a protocol error, which ends the app (`platform::cpu_frames`).
@@ -38,10 +39,12 @@ use crate::window::CpuFirst;
 use crate::window::WakeEvent;
 use crate::window::host::Host;
 use crate::window::surface::Win;
+use crate::window::linux::shared_gpu::{Making, searched};
 use crate::window::warm_frame::{warm_frame, warm_instances};
 
-/// Where a window's frames go. Windows that need the GPU from their first frame (a translucent
-/// window, a second window) are `Gpu` from the start; a visible translucent window whose
+/// Where a window's frames go. Windows that need the GPU from their first frame (a second window, a
+/// translucent one unless `CpuStart::transparent` lets it start here) are `Gpu` from the start; a
+/// visible translucent window whose
 /// pre-swapchain GPU startup fails under `CpuFirst::Auto`/`Only` (automatic adapter selection)
 /// falls back to `SurfaceMode::Cpu { job: GpuJob::Failed, .. }`.
 #[derive(Default)]
@@ -60,15 +63,22 @@ pub(in crate::window) enum SurfaceMode {
 /// (`gpu.window.handed`), or failed with a reason (`gpu.window.failed`, note `gpu.window.why`)
 /// and tried again after `RETRY_AFTER`, `TRIES` times in all, then the CPU for good.
 pub(in crate::window) enum GpuJob {
-    /// Not started: the first frame isn't out yet, or a failed try (`tries` so far) waits for
-    /// `retry_at`.
+    /// Held back (`CpuStart::hold_gpu`) until `until`, `Tx::start_gpu` or a frame that needs it.
+    Held { until: Instant },
+    /// Not started: the first frame isn't out yet, a failed try (`tries` so far) waits for
+    /// `retry_at`, or another window's GPU is being made, for this one to share (`shared_gpu`).
     Waiting { tries: u8, retry_at: Option<Instant> },
+    /// A frame needs it, and another window has one or is having one made: the next idle turn takes
+    /// that one, or has one made should that have come to nothing (`shared_gpu`). `defer`: a software
+    /// one still leaves the window on the CPU.
+    Needed { tries: u8, defer: bool },
     /// Being made on a thread, which wakes the loop when it's done (`WakeEvent::GpuReady`).
     /// `latest`: what the window draws now, for the frame that thread draws once before it
     /// reports (`warm_frame`); each CPU frame leaves its own here. `pick`: what the thread found
     /// and whether a software GPU is to be left alone (`Pick`). `since`: when this build began,
-    /// so `BUILD_SLOW` marks a slow background build once instead of spinning silently.
-    Building { tries: u8, latest: Arc<Mutex<Latest>>, pick: Arc<Pick>, since: Instant, slow_logged: bool },
+    /// so `BUILD_SLOW` marks a slow background build once instead of spinning silently. `_making`:
+    /// has the other windows wait for it (`shared_gpu`).
+    Building { tries: u8, latest: Arc<Mutex<Latest>>, pick: Arc<Pick>, since: Instant, slow_logged: bool, _making: Making },
     /// The GPU made after the first frame was a software one, and the window stays on the CPU
     /// (`defers_software`). Not tried again on idle; a frame that needs the GPU takes it
     /// (`Host::start_gpu_for_needs_gpu`).
@@ -282,15 +292,22 @@ impl SurfaceMode {
         self.cpu().map(|c| &mut c.painter)
     }
 
-    /// The one point where a window goes from the CPU to the GPU: its CPU frames are retired, and
-    /// from here nothing of the CPU's reaches the display. Only a window whose GPU was being made
-    /// switches; its try's number comes back.
+    /// The window goes from the CPU to the GPU made for it: its CPU frames are retired, and from here
+    /// nothing of the CPU's reaches the display. Only a window whose GPU was being made switches; its
+    /// try's number comes back.
     pub(super) fn switch(&mut self) -> Option<u8> {
         let SurfaceMode::Cpu { job: GpuJob::Building { tries, .. }, .. } = self else { return None };
         let tries = *tries;
-        let SurfaceMode::Cpu { cpu, .. } = std::mem::take(self) else { unreachable!("checked above") };
-        *self = SurfaceMode::Handing { cpu: cpu.retire(), tries };
+        self.retire_cpu(tries);
         Some(tries)
+    }
+
+    /// The window is the GPU's from here, on its `tries`th try. Nothing for one that already is.
+    pub(super) fn retire_cpu(&mut self, tries: u8) {
+        *self = match std::mem::take(self) {
+            SurfaceMode::Cpu { cpu, .. } => SurfaceMode::Handing { cpu: cpu.retire(), tries },
+            mode => mode,
+        };
     }
 
     /// A window that switched and whose GPU surface then couldn't be made, and is gone: back to
@@ -311,6 +328,17 @@ impl SurfaceMode {
         }
     }
 
+    /// Whether the GPU is held back (`CpuStart::hold_gpu`).
+    pub(super) fn held(&self) -> bool { matches!(self, SurfaceMode::Cpu { job: GpuJob::Held { .. }, .. }) }
+
+    /// The GPU is held back no longer. False when it wasn't.
+    pub(super) fn end_hold(&mut self) -> bool {
+        let SurfaceMode::Cpu { job, .. } = self else { return false };
+        let held = matches!(job, GpuJob::Held { .. });
+        if held { *job = GpuJob::Waiting { tries: 0, retry_at: None }; }
+        held
+    }
+
     /// When the hand-over next has something to do (`Host::watch_handover`).
     pub(super) fn handover_deadline(&self, now: Instant) -> Option<Instant> {
         match self {
@@ -320,6 +348,8 @@ impl SurfaceMode {
             SurfaceMode::Cpu { job: GpuJob::Waiting { retry_at, .. }, .. } => {
                 retry_at.filter(|&at| at > now)
             }
+            // One that passed since the turn began too: only a turn's start ends the hold.
+            SurfaceMode::Cpu { job: GpuJob::Held { until }, .. } => Some(*until),
             SurfaceMode::Cpu { .. } | SurfaceMode::Gpu | SurfaceMode::Handing { .. } => None,
         }
     }
@@ -342,6 +372,10 @@ impl SurfaceMode {
                     WatchAction::None
                 }
             }
+            SurfaceMode::Cpu { job: GpuJob::Held { until }, .. } if now >= *until => {
+                self.end_hold();
+                WatchAction::None
+            }
             SurfaceMode::Handing { tries, .. } if gpu_lost => {
                 WatchAction::FailLostHanding { tries: *tries }
             }
@@ -353,15 +387,17 @@ impl SurfaceMode {
 }
 
 impl Host {
-    /// The first idle turn after the window's first CPU frame: the GPU starts on its thread
-    /// (`CpuFirst::Only` or `RUNE_CPU_FIRST=only`: not until a frame needs it).
+    /// The first idle turn after the window's first CPU frame, after its GPU's hold
+    /// (`CpuStart::hold_gpu`) ends, or after a frame that needs the GPU: it starts on its thread, or
+    /// another window's is shared (`CpuFirst::Only` or `RUNE_CPU_FIRST=only`: not until a frame needs it).
     pub(in crate::window) fn cpu_idle(&mut self) {
         if self.poll_gpu_loss() { return; }
-        if self.gpu_owed() { self.start_gpu(self.idle_defers_software()); }
+        if self.app.rt_mut().take_start_gpu() && let Some(w) = self.win.as_mut() { w.native.mode.end_hold(); }
+        if self.gpu_owed() { self.seek_gpu(); }
     }
 
     /// Whether a hand-over started on idle (or retried) leaves a software GPU alone.
-    fn idle_defers_software(&self) -> bool {
+    pub(super) fn idle_defers_software(&self) -> bool {
         defers_software(self.effective_cpu_first(), crate::gpu::pick::env_policy())
     }
 
@@ -377,14 +413,15 @@ impl Host {
                 w.native.mode,
                 SurfaceMode::Cpu { job: GpuJob::Waiting { retry_at, .. }, .. }
                     if !first_frame_ready || retry_at.is_none_or(|at| at <= now)
-            )
+            ) || w.native.mode.held()
         });
         if should_start {
-            self.start_gpu(self.idle_defers_software());
+            self.need_gpu(self.idle_defers_software());
         }
     }
 
-    /// A frame needs hard GPU content: the GPU starts now if it hasn't, software or not.
+    /// A frame needs hard GPU content: the GPU starts now if it hasn't, software or not, unless another
+    /// window's is there to share or on its way (`need_gpu`).
     /// A window left on the CPU by a software GPU starts again; a thread at work keeps the GPU it
     /// finds.
     pub(super) fn start_gpu_for_needs_gpu(&mut self) {
@@ -397,14 +434,15 @@ impl Host {
                 return;
             }
             GpuJob::SoftwareDeferred => *job = GpuJob::Waiting { tries: 0, retry_at: None },
-            GpuJob::Waiting { .. } | GpuJob::Failed => {}
+            GpuJob::Held { .. } | GpuJob::Waiting { .. } | GpuJob::Needed { .. } | GpuJob::Failed => {}
         }
-        self.start_gpu(false);
+        self.need_gpu(false);
     }
 
     /// Whether the GPU is due to start now (`cpu_idle`).
     pub(in crate::window) fn gpu_owed(&self) -> bool {
         let Some(w) = self.win.as_ref() else { return false };
+        if w.native.mode.needed().is_some() { return true; }
         let SurfaceMode::Cpu { job: GpuJob::Waiting { retry_at, .. }, .. } = &w.native.mode else { return false };
         let due = w.first_frame.ready() && retry_at.is_none_or(|at| at <= crate::time::now());
         self.effective_cpu_first().gpu_owed(due)
@@ -414,7 +452,8 @@ impl Host {
     /// window on the CPU (`defers_software`).
     pub(super) fn start_gpu(&mut self, defer: bool) {
         if self.poll_gpu_loss() { return; }
-        let Some(w) = self.win.as_ref() else { return };
+        let Some(w) = self.win.as_mut() else { return };
+        w.native.mode.end_hold();
         let SurfaceMode::Cpu { job: GpuJob::Waiting { tries, retry_at }, .. } = &w.native.mode else { return };
         let (tries, retried) = (*tries, retry_at.is_some());
         if retried { crate::marks::mark("gpu.window.retry"); }
@@ -467,7 +506,7 @@ impl Host {
         match started {
             Ok(()) => {
                 crate::marks::mark("gpu.window.start");
-                *job = GpuJob::Building { tries: tries + 1, latest, pick, since: crate::time::now(), slow_logged: false };
+                *job = GpuJob::Building { tries: tries + 1, latest, pick, since: crate::time::now(), slow_logged: false, _making: Making::begin() };
             }
             Err(error) => self.fail_gpu(format!("its thread couldn't start: {error}"), tries + 1),
         }
@@ -477,8 +516,9 @@ impl Host {
     /// its surface and swap chain are made with that device, and the next frame is the GPU's.
     /// With none, the window's surface is left alone and the CPU goes on drawing.
     pub(in crate::window) fn gpu_ready(&mut self) {
-        if self.poll_gpu_loss() { return; }
+        let lost = self.poll_gpu_loss();
         let Some(w) = self.win.as_mut() else { return };
+        if lost { return w.native.mode.stop_making(); }
         let SurfaceMode::Cpu { job, .. } = &mut w.native.mode else { return };
         let GpuJob::Building { tries, pick, .. } = job else { return };
         let (tries, pick) = (*tries, pick.clone());
@@ -486,6 +526,7 @@ impl Host {
         for effect in pick.step(PickEvent::Ready) {
             match effect {
                 PickEffect::DeferSoftware => {
+                    searched(true);
                     // Only software adapters qualified: the CPU renderer goes on drawing the
                     // window without creating a software device or compiling shaders on idle.
                     if let SurfaceMode::Cpu { job, .. } = &mut w.native.mode {
@@ -504,11 +545,13 @@ impl Host {
                 PickEffect::RestartForWarmFrame => {
                     // NeedsGpu arrived while the idle hardware-only probe rejected software (or
                     // skipped warm_frame on a parked software GPU): restart with software allowed
-                    // so the worker builds and warms layer/effect shaders off-thread before switching.
+                    // so the worker builds and warms layer/effect shaders off-thread before switching,
+                    // unless another window has a software GPU to share.
+                    searched(true);
                     if let SurfaceMode::Cpu { job, .. } = &mut w.native.mode {
                         *job = GpuJob::Waiting { tries: 0, retry_at: None };
                     }
-                    self.start_gpu(false);
+                    self.need_gpu(false);
                     return;
                 }
                 PickEffect::SwitchToGpu | PickEffect::RunWarmFrame | PickEffect::SkipWarmFrame => {}
@@ -516,10 +559,18 @@ impl Host {
         }
         // Every adapter refused a device: a surface made now would only ask them again, on this
         // thread, and would put a driver on a window the CPU keeps drawing.
-        if !crate::render::warm_gpu_made() { return self.fail_gpu("no GPU gave a device".into(), tries); }
+        if !crate::render::warm_gpu_made() {
+            return self.fail_gpu("no GPU gave a device".into(), tries);
+        }
         // The switch comes before the Vulkan surface, not after it: a driver may put its own
         // objects on the window as soon as its surface or swap chain exists.
         if w.native.mode.switch().is_none() { return; }
+        self.take_over(tries);
+    }
+
+    /// The window has switched (`SurfaceMode::switch` or `switch_to_shared`): its surface and swap chain are made, with the
+    /// device another window draws with or the one made for it.
+    pub(super) fn take_over(&mut self, tries: u8) {
         crate::marks::mark("gpu.window.switched");
         // In the log where a protocol trace has it in order with the display's requests.
         if std::env::var_os("RUNE_GPU_LOG").is_some_and(|v| v != "0") { eprintln!("rune: the window is the GPU's from here: the CPU sends the display nothing more"); }
@@ -539,7 +590,9 @@ impl Host {
             }
         }
         let gpu_tier = self.gpu.as_ref().map(|(gpu, _)| crate::render::render_tier_for_adapter(&gpu.adapter.get_info()));
-        if gpu_tier == Some(crate::RenderTier::SoftwareGpu) && let Some(w) = self.win.as_mut() { w.surface_retries.note_software(); }
+        let software = gpu_tier == Some(crate::RenderTier::SoftwareGpu);
+        searched(software);
+        if software && let Some(w) = self.win.as_mut() { w.surface_retries.note_software(); }
         {
             let rt = self.app.rt_mut();
             rt.set_renderer_kind(crate::RendererKind::Gpu);
@@ -664,8 +717,7 @@ impl Host {
                 crate::marks::mark("gpu.window.slow");
             }
             WatchAction::StartRetry => {
-                let defer = self.idle_defers_software();
-                self.start_gpu(defer);
+                self.seek_gpu();
             }
             WatchAction::FailLostHanding { tries } => {
                 if self.is_terminal_gpu_policy() {

@@ -219,6 +219,8 @@ tx_cold_fields! {
             unclipped_flights: bool,
             /// `Tx::request_urgent_frame`: arms one-shot urgent frame admission on macOS.
             urgent_frame: bool,
+            /// `Tx::start_gpu`: ends `CpuStart::hold_gpu`'s hold.
+            start_gpu: bool,
             /// User-initiated close request (macOS unhandled ⌘W / Window › Close, assistive activation of
             /// the custom caption close button): routes through `App::on_close_request` instead of
             /// programmatic `Shell::Close`.

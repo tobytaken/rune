@@ -351,6 +351,12 @@ impl Tx {
         self.cold_mut().urgent_frame = true;
     }
 
+    /// Starts the GPU of a window that holds it back ([`CpuStart::hold_gpu`](crate::CpuStart::hold_gpu)).
+    /// Does nothing once it has started, in a window that holds none back, or before the window is made.
+    pub fn start_gpu(&mut self) {
+        self.cold_mut().start_gpu = true;
+    }
+
     /// Defers the upcoming redraw for at most `max` while waiting for another thread's reply,
     /// so an idle native window or overlay can present the press and its reply in one frame
     /// instead of drawing the press immediately and showing the reply a frame late.

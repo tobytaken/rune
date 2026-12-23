@@ -286,7 +286,7 @@ impl Host {
             self.win.as_ref().is_some_and(|w| {
                 matches!(
                     w.native.mode,
-                    SurfaceMode::Cpu { job: GpuJob::Waiting { .. } | GpuJob::Building { .. }, .. }
+                    SurfaceMode::Cpu { job: GpuJob::Held { .. } | GpuJob::Waiting { .. } | GpuJob::Needed { .. } | GpuJob::Building { .. }, .. }
                 )
             })
         }

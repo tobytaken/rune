@@ -143,7 +143,7 @@ pub(crate) use warm_machine::WarmOutcome;
 pub(crate) use warmup::{live_surface_gpu, park_gpu, surface_gpu};
 pub use warmup::{prewarm_gpu_with, shutdown_gpu, warm_gpu, warm_gpu_cache, warm_gpu_with};
 #[cfg(target_os = "linux")]
-pub(crate) use warmup::{warm_gpu_made, warm_gpu_then};
+pub(crate) use warmup::{warm_gpu_made, warm_gpu_then, warm_gpu_waits};
 
 pub use rune_core::{Blend, BlendMode};
 #[cfg(test)]

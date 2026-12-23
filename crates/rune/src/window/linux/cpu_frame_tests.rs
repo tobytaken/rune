@@ -1,4 +1,4 @@
-use super::{NextCpuFrame, clear_corners, linux_cpu_frame_covered, next_cpu_frame};
+use super::{NextCpuFrame, clear_corners, commits_bare, linux_cpu_frame_covered, next_cpu_frame};
 use crate::window::cpu_first::frame_host::note_cpu_frame_rest;
 use crate::window::state::rest::{REST_AFTER, SUSTAINED_TRIM_AFTER};
 use crate::window::state::{Cover, Life, Rest, Sight};
@@ -127,4 +127,12 @@ fn minimized_or_hidden_x11_expose_skips_and_does_not_emit_rest_drew() {
             soft_due: t0 + SUSTAINED_TRIM_AFTER,
         }
     );
+}
+
+#[test]
+fn a_frame_with_no_new_pixels_still_commits_for_a_compositor_that_has_its_own_to_send() {
+    assert!(commits_bare(true, false, true));
+    assert!(!commits_bare(true, true, true), "its pixels carry the commit");
+    assert!(!commits_bare(true, false, false), "nothing changed");
+    assert!(!commits_bare(false, false, true), "X11 has no commits");
 }

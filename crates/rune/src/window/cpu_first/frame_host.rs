@@ -299,7 +299,9 @@ impl<B: CpuFrameBackend> FrameHost for CpuFrame<'_, B> {
     }
 
     fn prepare_render(&mut self, _: (), _: &mut StepInfo) -> RenderPrep<PreparedFrame> {
-        self.backend.prepare_render(self.host, &mut self.state)
+        let prepared = self.backend.prepare_render(self.host, &mut self.state);
+        if matches!(prepared, RenderPrep::Ready(Some(_))) { self.host.app.compositor_cpu_frame(); }
+        prepared
     }
 
     fn render(&mut self, prepared: &mut PreparedFrame, _: &StepInfo) -> bool {

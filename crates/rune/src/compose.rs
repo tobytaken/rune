@@ -69,6 +69,13 @@ pub trait Compositor<S: 'static>: 'static {
     /// has the same id as the last one's (hex#982).
     fn render(&mut self, f: &mut Frame<'_, S>);
 
+    /// Follows a frame the CPU renderer drew, in place of [`Compositor::render`]: while a desktop
+    /// window starts on the CPU ([`crate::CpuFirst`]), or stays there with no GPU. Rune's frame is
+    /// drawn and hasn't gone to the display. For what `render` does besides drawing, such as placing a
+    /// native surface of the app's where the layout put it; there's nothing to draw into here. Not
+    /// called on the web.
+    fn cpu_frame(&mut self, _rt: &mut Runtime<S>) {}
+
     /// Whether the next native app wake needs offscreen work. Rune handles any waiting
     /// platform input first, before the wake's synthetic updates enter the runtime.
     #[cfg(not(target_arch = "wasm32"))]
@@ -117,6 +124,8 @@ pub trait Compositor<S: 'static>: 'static {
     /// False lets the window treat it as Rune's default frame: a due timer whose frame would
     /// build the same instances draws nothing, as in a window with no compositor. A compositor
     /// that only sometimes draws (Office pages in their slots) says false while it doesn't.
+    /// While this is `true`, a frame of the CPU renderer's that changed no pixels still commits a
+    /// Wayland window's surface, as the GPU's frames do, for what [`Compositor::cpu_frame`] did.
     ///
     /// While this is `false` and the frame contains no `El::effect` slots or non-zero `El::mark`s,
     /// Windows drag-resize sync may supply a capacited `Frame::target` whose texture is larger

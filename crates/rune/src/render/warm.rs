@@ -308,8 +308,12 @@ pub(super) fn warm_then(
 /// now would only ask them again.
 #[cfg(target_os = "linux")]
 pub(super) fn made() -> bool {
-    live().is_some() || SLOT.has_ready()
+    live().is_some() || waits()
 }
+
+/// Whether a warmed device waits in the slot, for the next surface to take.
+#[cfg(target_os = "linux")]
+pub(super) fn waits() -> bool { SLOT.has_ready() }
 
 /// A hidden overlay's device and renderer, its surface already dropped, for the next surface to
 /// take within `linger`. The device first finishes its work, so what the dropped surface and

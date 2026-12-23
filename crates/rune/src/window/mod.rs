@@ -121,7 +121,7 @@ pub(crate) use color_scheme::{
     window_theme_for_platform,
 };
 pub(crate) use color_scheme::{app_color_scheme, set_app_color_scheme_state};
-pub use cpu_first::CpuFirst;
+pub use cpu_first::{CpuFirst, CpuStart};
 #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(unused_imports))]
 pub(crate) use cpu_first::WebStart;
 #[cfg(not(target_arch = "wasm32"))]

@@ -3,3 +3,4 @@
 
 pub(in crate::window) mod cpu_frame;
 pub(in crate::window) mod handover;
+mod shared_gpu;

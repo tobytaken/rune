@@ -274,6 +274,8 @@ impl Host {
                 release_gpu: false,
                 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
                 cpu_first: crate::CpuFirst::Auto,
+                #[cfg(target_os = "linux")]
+                cpu_start: crate::CpuStart::default(),
                 keyboard_dispatch: crate::KeyboardDispatch::Batched,
                 pointer_dispatch: crate::PointerDispatch::Batched,
                 #[cfg(target_os = "windows")]

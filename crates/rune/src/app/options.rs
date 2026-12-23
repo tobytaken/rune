@@ -63,7 +63,8 @@ impl<S: 'static> App<S> {
         /// feature still triggers GPU handover so it can render; on web, stays on the 2D canvas
         /// without requesting WebGPU/WebGL2). [`crate::CpuFirst::Off`] skips CPU-first startup and
         /// opens directly on the GPU without falling back to the CPU renderer. Transparent windows
-        /// always open on the GPU on Windows and whenever a GPU surface can be made on Linux; on
+        /// always open on the GPU on Windows and whenever a GPU surface can be made on Linux, unless
+        /// [`Self::cpu_start`] lets them open on the CPU on Wayland; on
         /// Linux under `Auto`, `Gpu`, or `Only` (with automatic adapter selection), a visible
         /// transparent window whose pre-swapchain GPU startup fails falls back to `CpuPainter` with
         /// alpha buffers (or 24-bit opaque if X11 gives no 32-bit visual). On macOS, opens on
@@ -81,6 +82,10 @@ impl<S: 'static> App<S> {
         ///     .run();
         /// ```
         cpu_first(mode: crate::CpuFirst) => cpu_first;
+        /// Sets how a window that opens on the CPU renderer starts: whether a transparent one may,
+        /// what its first frame waits for and when its GPU starts. See [`CpuStart`](crate::CpuStart).
+        /// Linux only; ignored elsewhere.
+        cpu_start(start: crate::CpuStart) => cpu_start;
         /// Opt into wide-color extended-range linear sRGB output (`Rgba16Float` with
         /// `kCGColorSpaceExtendedLinearSRGB` and EDR enabled on macOS) so Display P3 colours
         /// ([`Color::p3`](crate::Color::p3), [`oklch_wide`](crate::oklch_wide)) render outside the

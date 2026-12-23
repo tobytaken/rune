@@ -262,6 +262,8 @@ impl<S: 'static> WindowSpec<S> {
         /// let _ = spec;
         /// ```
         cpu_first(mode: crate::CpuFirst);
+        /// Sets how this window starts on the CPU renderer, like [`App::cpu_start`].
+        cpu_start(start: crate::CpuStart);
         /// Configure native keyboard dispatch timing for this window, like
         /// [`App::keyboard_dispatch`].
         ///

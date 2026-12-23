@@ -67,7 +67,7 @@ fn building_at(explicit_sync: bool, since: crate::time::Instant) -> (SurfaceMode
     (
         SurfaceMode::Cpu {
             cpu,
-            job: GpuJob::Building { tries: 1, latest: Default::default(), pick: Default::default(), since, slow_logged: false },
+            job: GpuJob::Building { tries: 1, latest: Default::default(), pick: Default::default(), since, slow_logged: false, _making: super::Making::begin() },
         },
         sent,
     )
@@ -483,4 +483,31 @@ fn cpu_first_gpu_opens_on_cpu_hands_over_to_software_gpu_and_survives_gpu_failur
         CpuFirst::Gpu.needs_gpu_policy(Policy::Automatic, CpuGpuState::Failed, true, NeedsGpu::LayerBlur),
         NeedsGpuPolicy { paint: NeedsGpuPaint::PaintDegraded, escalation: NeedsGpuEscalation::StayOnCpu },
     );
+}
+
+#[test]
+fn a_gpu_held_back_starts_when_its_time_is_up_or_the_app_asks_for_it() {
+    let t0 = crate::time::now();
+    let until = t0 + std::time::Duration::from_secs(1);
+    let held = || SurfaceMode::Cpu { cpu: Cpu::fake(false).0, job: GpuJob::Held { until } };
+    let due = |mode: &SurfaceMode| matches!(mode, SurfaceMode::Cpu { job: GpuJob::Waiting { tries: 0, retry_at: None }, .. });
+
+    let mut mode = held();
+    assert!(mode.cpu_draws() && mode.held());
+    assert_eq!(mode.handover_deadline(t0), Some(until), "the loop wakes by then");
+    assert_eq!(mode.watch_step(t0, true, false), WatchAction::None);
+    assert!(mode.held(), "it's held until then");
+    let after = until + std::time::Duration::from_millis(1);
+    assert_eq!(mode.handover_deadline(after), Some(until), "time that ran out during a turn wakes the loop for the next");
+    assert_eq!(mode.watch_step(until, true, false), WatchAction::None);
+    assert!(due(&mode), "it starts on the next idle turn, as one that was never held");
+
+    let mut mode = held();
+    assert!(mode.end_hold() && due(&mode), "the app asked, or a frame needs it");
+    assert!(!mode.end_hold() && due(&mode));
+
+    let (mut mode, _) = building(false);
+    assert!(!mode.end_hold());
+    assert!(matches!(mode, SurfaceMode::Cpu { job: GpuJob::Building { .. }, .. }), "a GPU on its way is left alone");
+    assert!(!SurfaceMode::Gpu.end_hold());
 }

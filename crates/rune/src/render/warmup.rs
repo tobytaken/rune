@@ -116,6 +116,11 @@ pub(crate) fn warm_gpu_made() -> bool {
     super::prewarm::made()
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn warm_gpu_waits() -> bool {
+    super::prewarm::waits()
+}
+
 pub fn warm_gpu_cache() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     return crate::window::warm_gpu_cache();

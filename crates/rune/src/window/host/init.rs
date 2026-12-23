@@ -113,6 +113,8 @@ pub(super) struct HostInit {
     pub(super) release_gpu: bool,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     pub(super) cpu_first: crate::CpuFirst,
+    #[cfg(target_os = "linux")]
+    pub(super) cpu_start: crate::CpuStart,
     pub(super) keyboard_dispatch: crate::KeyboardDispatch,
     pub(super) pointer_dispatch: crate::PointerDispatch,
     #[cfg(target_os = "windows")]
@@ -209,6 +211,8 @@ impl Host {
         let gpu_loss_latch = app.gpu_loss_latch.take();
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         let cpu_first = app.cpu_first;
+        #[cfg(target_os = "linux")]
+        let cpu_start = app.cpu_start;
         let keyboard_dispatch = app.keyboard_dispatch;
         let pointer_dispatch = app.pointer_dispatch;
         #[cfg(target_os = "windows")]
@@ -356,6 +360,8 @@ impl Host {
             release_gpu,
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
             cpu_first,
+            #[cfg(target_os = "linux")]
+            cpu_start,
             keyboard_dispatch,
             pointer_dispatch,
             #[cfg(target_os = "windows")]
@@ -430,6 +436,8 @@ impl Host {
             release_gpu,
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
             cpu_first,
+            #[cfg(target_os = "linux")]
+            cpu_start,
             keyboard_dispatch,
             pointer_dispatch,
             #[cfg(target_os = "windows")]
@@ -627,6 +635,8 @@ impl Host {
             release_gpu,
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
             cpu_first,
+            #[cfg(target_os = "linux")]
+            cpu_start,
             keyboard_dispatch,
             pointer_dispatch,
             #[cfg(target_os = "windows")]

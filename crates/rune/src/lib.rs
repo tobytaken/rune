@@ -430,7 +430,7 @@ pub use window::geometry::WindowGeometry;
 pub use window::heap_trim_test as __heap_trim;
 pub use window::wm_state::{DecorationMode, TiledEdges, WindowActions, WindowManagerState};
 pub use window::{
-    Attention, ColorScheme, CpuFirst, FrameLanded, KeyboardDispatch, PointerDispatch, ResizeSync,
+    Attention, ColorScheme, CpuFirst, CpuStart, FrameLanded, KeyboardDispatch, PointerDispatch, ResizeSync,
     WideColorBlend, WideColorDepth, WindowBackdrop, WindowHandle, spec as windows,
 };
 pub use windows::{

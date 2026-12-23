@@ -145,6 +145,8 @@ pub(crate) struct HostState {
     /// `Tx::request_urgent_frame` waiting for the host to arm one-shot macOS display-link
     /// admission on the next drawn frame.
     pub(crate) urgent_frame: bool,
+    /// `Tx::start_gpu` waiting for the host, which takes it on Linux.
+    pub(crate) start_gpu: bool,
     /// `Tx::hold_frame` waiting for a native host to defer its next redraw while idle.
     pub(crate) hold_frame: Option<std::time::Duration>,
     /// A handler or `update` asked to minimize the window (`Tx::minimize`); the shell takes it,
@@ -355,6 +357,7 @@ impl HostState {
             overlay_fit: None,
             user_close_request: false,
             urgent_frame: false,
+            start_gpu: false,
             hold_frame: None,
             minimize: Default::default(),
             url_requests: Vec::new(),
@@ -735,6 +738,12 @@ impl RuntimeCore {
     #[inline]
     pub(crate) fn take_user_close_request(&mut self) -> bool {
         std::mem::take(&mut self.host.user_close_request)
+    }
+
+    /// Takes a latched `Tx::start_gpu` request for the host.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn take_start_gpu(&mut self) -> bool {
+        std::mem::take(&mut self.host.start_gpu)
     }
 
     /// Takes a latched `Tx::request_urgent_frame` request for the host.

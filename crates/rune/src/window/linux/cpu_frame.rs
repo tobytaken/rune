@@ -9,6 +9,7 @@
 //! upload on the GPU's first frame.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
@@ -37,6 +38,10 @@ pub(in crate::window) struct Cpu {
     pub(super) painter: CpuPainter,
     /// The radius the frames' bottom corners were last cleared at (`clear_corners`).
     radius: f32,
+    /// Until when the first frame waits for the fonts it falls back to (`CpuStart::wait_for_fonts`).
+    fonts_until: Option<Instant>,
+    /// Some came, so that frame is to be laid out again.
+    fonts_came: bool,
     /// Per-window once-gates for `cpu_first.needs_gpu` and permanent `GpuUnavailable` diagnostics.
     needs_gpu_log: NeedsGpuLogGate,
 }
@@ -63,7 +68,7 @@ impl Cpu {
     /// A CPU side with no display behind it, and the count of frames a display would have had.
     pub(super) fn fake(explicit_sync: bool) -> (Cpu, Arc<std::sync::atomic::AtomicUsize>) {
         let (frames, sent) = crate::platform::cpu_frames::fake::Frames::new(explicit_sync);
-        (Cpu { frames, painter: CpuPainter::new(1), radius: 0., needs_gpu_log: NeedsGpuLogGate::default() }, sent)
+        (Cpu { frames, painter: CpuPainter::new(1), radius: 0., fonts_until: None, fonts_came: false, needs_gpu_log: NeedsGpuLogGate::default() }, sent)
     }
 }
 
@@ -78,7 +83,7 @@ impl RetiredCpu {
             Ok(mut frames) => {
                 frames.forget();
                 painter.forget();
-                Ok(Cpu { frames, painter, radius, needs_gpu_log })
+                Ok(Cpu { frames, painter, radius, fonts_until: None, fonts_came: false, needs_gpu_log })
             }
             Err(frames) => Err(RetiredCpu { frames, painter, radius, needs_gpu_log }),
         }
@@ -101,7 +106,7 @@ type HandoverRejected = (
 );
 
 impl Host {
-    /// The rest of `try_create` for an opaque window that opens on the CPU: no GPU, no surface. A
+    /// The rest of `try_create` for a window that opens on the CPU: no GPU, no surface. A
     /// Wayland window comes on screen with its first frame (it has no buffer, and so isn't
     /// shown, before). `Err` gives the window back when the display takes no CPU frames, for
     /// `try_create` to open it on the GPU.
@@ -115,7 +120,9 @@ impl Host {
         wayland_transient: Option<crate::platform::wayland::transient::TransientGuard>,
         open: CpuOpen,
     ) -> Result<(), HandoverRejected> {
-        self.open_on_cpu_with_job(event_loop, window, a11y, wayland_transient, open, GpuJob::Waiting { tries: 0, retry_at: None })
+        let held = self.cpu_start.gpu_hold;
+        let job = if held.is_zero() { GpuJob::Waiting { tries: 0, retry_at: None } } else { GpuJob::Held { until: crate::time::now() + held } };
+        self.open_on_cpu_with_job(event_loop, window, a11y, wayland_transient, open, job)
     }
 
     /// Fallback for a transparent window whose pre-swapchain GPU startup failed: opens on the CPU
@@ -154,7 +161,7 @@ impl Host {
         let Some(frames) = Frames::new(&window, size, want_alpha) else { return Err((window, a11y, wayland_transient)) };
         let has_alpha = frames.has_alpha();
         crate::render::cpu_boot::attach_text(&mut self.app.rt_mut().text.atlas);
-        let cpu = Cpu { frames, painter: CpuPainter::new(crate::window::cpu_first::painter_threads()), radius: 0., needs_gpu_log: NeedsGpuLogGate::default() };
+        let cpu = Cpu { frames, painter: CpuPainter::new(crate::window::cpu_first::painter_threads()), radius: 0., fonts_until: Some(self.cpu_start.fonts_wait).filter(|max| !max.is_zero()).map(|max| crate::time::now() + max), fonts_came: false, needs_gpu_log: NeedsGpuLogGate::default() };
         crate::marks::mark("cpu.side");
         let actual_transparent = self.options.transparent && has_alpha;
         if self.options.transparent && !actual_transparent {
@@ -210,10 +217,29 @@ impl Host {
         Ok(())
     }
 
+    /// Waits for the system's fonts the first frame's text falls back to, where the app has it wait
+    /// (`CpuStart::wait_for_fonts`). True when some came in time: the frame isn't drawn, and `draw_cpu`
+    /// lays it out again with them.
+    fn first_frame_got_fonts(&mut self) -> bool {
+        let Some(l) = self.win.as_mut().filter(|l| !l.first_frame.ready()) else { return false };
+        let Some(cpu) = l.native.mode.cpu() else { return false };
+        let most = cpu.fonts_until.map_or(Duration::ZERO, |until| until.saturating_duration_since(crate::time::now()));
+        cpu.fonts_came = !most.is_zero() && self.app.rt().text.wait_for_async_fallbacks(most);
+        cpu.fonts_came
+    }
+
+    /// Whether the first frame wasn't drawn, for the fonts that came. Once.
+    fn take_fonts_came(&mut self) -> bool {
+        self.win.as_mut().and_then(|l| l.native.mode.cpu()).is_some_and(|cpu| std::mem::take(&mut cpu.fonts_came))
+    }
+
     /// A frame drawn by the CPU renderer: the runtime steps, the painter repaints the tiles that
     /// changed, and only those rectangles go to the display.
     pub(in crate::window) fn draw_cpu(&mut self, resizing: bool) {
         run_cpu_frame(self, resizing, LinuxCpuFrame);
+        // At once, not on a redraw asked for: a window opened after this one would come on screen
+        // before it, and so below it.
+        while self.take_fonts_came() { run_cpu_frame(self, resizing, LinuxCpuFrame); }
     }
 }
 
@@ -250,6 +276,7 @@ impl CpuFrameBackend for LinuxCpuFrame {
     }
 
     fn prepare_render(&mut self, host: &mut Host, state: &mut CpuFrameState) -> RenderPrep<PreparedFrame> {
+        if host.first_frame_got_fonts() { return RenderPrep::Abort; }
         let has_comp = host.app.has_compositor();
         let mode = host.effective_cpu_first();
         let policy = crate::gpu::pick::env_policy();
@@ -263,7 +290,7 @@ impl CpuFrameBackend for LinuxCpuFrame {
         }
         let first_frame_ready = l.first_frame.ready();
         let gpu_state = match &l.native.mode {
-            SurfaceMode::Cpu { job: GpuJob::Waiting { .. }, .. } => CpuGpuState::Waiting,
+            SurfaceMode::Cpu { job: GpuJob::Held { .. } | GpuJob::Waiting { .. } | GpuJob::Needed { .. }, .. } => CpuGpuState::Waiting,
             SurfaceMode::Cpu { job: GpuJob::Building { .. }, .. } => CpuGpuState::Building,
             SurfaceMode::Cpu { job: GpuJob::SoftwareDeferred, .. } => CpuGpuState::SoftwareDeferred,
             SurfaceMode::Cpu { job: GpuJob::Failed, .. } => CpuGpuState::Failed,
@@ -357,9 +384,11 @@ impl CpuFrameBackend for LinuxCpuFrame {
         let put = Put::from_plan(upload, owed);
         let _present = crate::frame::stage::StageGuard::enter(crate::frame::stage::FrameStage::Present);
         // winit asks the compositor for the next frame's time with what is committed now.
-        if owed || !plan.is_empty() { l.window.pre_present_notify(); }
+        let bare = commits_bare(host.wayland, owed || !plan.is_empty(), host.app.compositor_draws_own());
+        if owed || !plan.is_empty() || bare { l.window.pre_present_notify(); }
         let sent = cpu.frames.present(put);
-        state.presented = sent && visible;
+        if bare { cpu.frames.commit(); }
+        state.presented = (sent || bare) && visible;
         #[cfg(x11)]
         if !host.wayland && sent {
             crate::platform::x11::resize_sync::ack_after_present(&l.window);
@@ -395,6 +424,13 @@ impl CpuFrameBackend for LinuxCpuFrame {
         }
         host.meter.set_pacing(l.pacing_state(!host.idle));
     }
+}
+
+/// Whether a frame that sends no pixels (`pixels`) commits the surface all the same, without a buffer:
+/// where the app's compositor counts every frame as new (`Compositor::draws_own`), as it may have
+/// something of its own that goes to the display with it.
+pub(super) const fn commits_bare(wayland: bool, pixels: bool, draws_own: bool) -> bool {
+    wayland && !pixels && draws_own
 }
 
 /// What `render::csd_corners` does to a GPU frame, to the pixels a CPU frame just painted

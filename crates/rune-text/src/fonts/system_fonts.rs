@@ -33,6 +33,7 @@ mod dispatch;
 mod family_names;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 mod fontconfig;
+mod inbox;
 mod installed;
 mod keyboard;
 #[cfg(test)]

@@ -76,6 +76,8 @@ impl Host {
         if let Some(p) = self.app.rt_mut().paint.present.as_deref_mut() { p.notify_device_lost(); }
         self.recover_wake.disconnect();
         let mut lost_epoch = None;
+        #[cfg(target_os = "linux")]
+        let had_none = self.gpu.is_none();
         let old_gpu = self.gpu.take().map(|(gpu, renderer)| {
             if gpu.is_lost() {
                 lost_epoch = Some(renderer.device_key().as_u64());
@@ -199,67 +201,55 @@ impl Host {
             let renderer = build_renderer(gpu, &config, prewarmed, &params, false)?;
             Ok((config, renderer))
         };
-        let replaced: Result<_, ReattachError> = match mode {
-            crate::gpu::fallback::GpuMode::Hardware => match Gpu::for_surface_setup(
-                features,
-                transparent,
-                make_surface,
-                &setup_surface,
-            ) {
-                Ok((gpu, surface, (config, renderer))) => {
-                    #[cfg(target_os = "windows")]
-                    if should_fallback_reattach_to_warp_hwnd(
-                        transparent,
-                        Gpu::env_fallback_policy(),
-                        wgpu::Dx12SwapchainKind::from_env(),
-                        visual.is_some(),
-                        &gpu.adapter.get_info(),
-                    ) {
-                        drop((renderer, surface, gpu));
-                        drop(fresh_handover.take());
-                        if let Some(w) = self.win.as_mut() {
-                            drop(w.native.mode.take_handover());
-                            w.native.lost_handover_topmost = None;
+        // A window the CPU has drawn so far takes the device another window draws with, as one that
+        // opens on the GPU does (`create_gpu`); a software one only where none waits that was made for this window.
+        #[cfg(target_os = "linux")]
+        let shared = (had_none && matches!(mode, crate::gpu::fallback::GpuMode::Hardware)).then(|| self.others_gpu(crate::render::warm_gpu_waits())).flatten().and_then(|gpu| {
+            let surface = make_surface(&gpu.instance).ok()?;
+            if !crate::render::translucency::serves(&gpu, &surface, features, transparent) { return None; }
+            let configured = setup_surface(&gpu, &surface, None).ok()?;
+            Some((gpu, surface, configured))
+        });
+        #[cfg(not(target_os = "linux"))]
+        let shared = None;
+        let replaced = if let Some(parts) = shared {
+            Ok(parts)
+        } else {
+            let own: Result<_, ReattachError> = match mode {
+                crate::gpu::fallback::GpuMode::Hardware => match Gpu::for_surface_setup(
+                    features,
+                    transparent,
+                    make_surface,
+                    &setup_surface,
+                ) {
+                    Ok((gpu, surface, (config, renderer))) => {
+                        #[cfg(target_os = "windows")]
+                        if should_fallback_reattach_to_warp_hwnd(
+                            transparent,
+                            Gpu::env_fallback_policy(),
+                            wgpu::Dx12SwapchainKind::from_env(),
+                            visual.is_some(),
+                            &gpu.adapter.get_info(),
+                        ) {
+                            drop((renderer, surface, gpu));
+                            drop(fresh_handover.take());
+                            if let Some(w) = self.win.as_mut() {
+                                drop(w.native.mode.take_handover());
+                                w.native.lost_handover_topmost = None;
+                            }
+                            Gpu::for_surface_setup_software_on(
+                                Gpu::wgpu_dx12_hwnd_instance(),
+                                features,
+                                |instance| instance.create_surface(window.clone()).map_err(|e| e.to_string()),
+                                &setup_surface,
+                            )
+                            .map_err(ReattachError::software_failure)
+                        } else {
+                            Ok((gpu, surface, (config, renderer)))
                         }
-                        Gpu::for_surface_setup_software_on(
-                            Gpu::wgpu_dx12_hwnd_instance(),
-                            features,
-                            |instance| instance.create_surface(window.clone()).map_err(|e| e.to_string()),
-                            &setup_surface,
-                        )
-                        .map_err(ReattachError::software_failure)
-                    } else {
+                        #[cfg(not(target_os = "windows"))]
                         Ok((gpu, surface, (config, renderer)))
                     }
-                    #[cfg(not(target_os = "windows"))]
-                    Ok((gpu, surface, (config, renderer)))
-                }
-                Err(err) => {
-                    #[cfg(target_os = "windows")]
-                    if matches!(target_plan, ReattachTargetPlan::ReuseHandover)
-                        && let Some(w) = self.win.as_ref()
-                    {
-                        w.native.mode.invalidate_handover();
-                    }
-                    Err(ReattachError::other(format_window_setup_error(err)))
-                }
-            },
-            crate::gpu::fallback::GpuMode::Software => {
-                #[cfg(target_os = "windows")]
-                let software = if matches!(target_plan, ReattachTargetPlan::WarpHwndFallback { .. }) {
-                    Gpu::for_surface_setup_software_on(
-                        Gpu::wgpu_dx12_hwnd_instance(),
-                        features,
-                        |instance| instance.create_surface(window.clone()).map_err(|e| e.to_string()),
-                        &setup_surface,
-                    )
-                } else {
-                    Gpu::for_surface_setup_software(features, make_surface, &setup_surface)
-                };
-                #[cfg(not(target_os = "windows"))]
-                let software = Gpu::for_surface_setup_software(features, make_surface, &setup_surface);
-                match software {
-                    Ok(ok) => Ok(ok),
                     Err(err) => {
                         #[cfg(target_os = "windows")]
                         if matches!(target_plan, ReattachTargetPlan::ReuseHandover)
@@ -267,10 +257,38 @@ impl Host {
                         {
                             w.native.mode.invalidate_handover();
                         }
-                        Err(ReattachError::software_failure(err))
+                        Err(ReattachError::other(format_window_setup_error(err)))
+                    }
+                },
+                crate::gpu::fallback::GpuMode::Software => {
+                    #[cfg(target_os = "windows")]
+                    let software = if matches!(target_plan, ReattachTargetPlan::WarpHwndFallback { .. }) {
+                        Gpu::for_surface_setup_software_on(
+                            Gpu::wgpu_dx12_hwnd_instance(),
+                            features,
+                            |instance| instance.create_surface(window.clone()).map_err(|e| e.to_string()),
+                            &setup_surface,
+                        )
+                    } else {
+                        Gpu::for_surface_setup_software(features, make_surface, &setup_surface)
+                    };
+                    #[cfg(not(target_os = "windows"))]
+                    let software = Gpu::for_surface_setup_software(features, make_surface, &setup_surface);
+                    match software {
+                        Ok(ok) => Ok(ok),
+                        Err(err) => {
+                            #[cfg(target_os = "windows")]
+                            if matches!(target_plan, ReattachTargetPlan::ReuseHandover)
+                                && let Some(w) = self.win.as_ref()
+                            {
+                                w.native.mode.invalidate_handover();
+                            }
+                            Err(ReattachError::software_failure(err))
+                        }
                     }
                 }
-            }
+            };
+            own.map(|(gpu, surface, configured)| (Arc::new(gpu), surface, configured))
         };
         let (gpu, surface, (config, mut renderer)) = match replaced {
             Ok(parts) => parts,
@@ -287,7 +305,6 @@ impl Host {
             return Err(ReattachError::cancelled());
         }
         self.meter.configured();
-        let gpu = Arc::new(gpu);
         // A surface that fell back to opaque draws an opaque window, as the first one did.
         self.app.rt_mut().transparent = transparent && config.alpha_mode != wgpu::CompositeAlphaMode::Opaque;
         let effective_srgb_blend = effective_srgb_blend_for_config(&config, srgb_blend);

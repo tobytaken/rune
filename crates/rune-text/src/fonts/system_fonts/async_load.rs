@@ -11,8 +11,7 @@
 //! them in memory, drops stale shaped layouts, and redraws cleanly.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Weak;
 
@@ -24,6 +23,7 @@ use crate::fonts::fallback;
 
 #[cfg(not(target_arch = "wasm32"))]
 use super::system_fonts_enabled;
+use super::inbox::Inbox;
 use super::{FontSource, shared_primary_family_ids};
 
 impl TextSystem {
@@ -224,38 +224,6 @@ pub(super) enum FallbackResult {
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(std::mem::size_of::<FallbackResult>() <= 56);
 
-struct Inbox {
-    ready: AtomicBool,
-    results: Mutex<Vec<FallbackResult>>,
-}
-
-impl Inbox {
-    fn new() -> Self {
-        Self { ready: AtomicBool::new(false), results: Mutex::new(Vec::new()) }
-    }
-
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    fn push(&self, result: FallbackResult) {
-        self.results
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(result);
-        self.ready.store(true, Ordering::Release);
-    }
-
-    fn drain(&self) -> Vec<FallbackResult> {
-        if !self.ready.swap(false, Ordering::AcqRel) {
-            return Vec::new();
-        }
-        let mut guard = self.results.lock().unwrap_or_else(|e| e.into_inner());
-        std::mem::take(&mut *guard)
-    }
-
-    fn is_ready(&self) -> bool {
-        self.ready.load(Ordering::Acquire)
-    }
-}
-
 /// Per-`TextSystem` state for non-blocking background system fallback loading.
 #[derive(Default)]
 pub(super) struct AsyncFallbacks {
@@ -275,7 +243,7 @@ pub(super) struct AsyncFallbacks {
 impl AsyncFallbacks {
     pub(super) fn set_waker(&mut self, waker: Option<AsyncWaker>) {
         if waker.is_some() && self.inbox.is_none() {
-            self.inbox = Some(Arc::new(Inbox::new()));
+            self.inbox = Some(Arc::new(Inbox::default()));
         }
         self.waker = waker;
     }
@@ -407,14 +375,20 @@ impl AsyncFallbacks {
         if self.fail_enqueue { return false; }
         if !system_fonts_enabled() { return false; }
         let Some(waker) = self.waker.clone() else { return false; };
-        let inbox = Arc::downgrade(self.inbox.get_or_insert_with(|| Arc::new(Inbox::new())));
-        dispatch_job(WorkItem { job, inbox, waker })
+        let inbox = self.inbox.get_or_insert_default();
+        inbox.asking(|| dispatch_job(WorkItem { job, inbox: Arc::downgrade(inbox), waker }))
+    }
+
+    /// Waits for a background load's fonts, up to `most`, while one is under way.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn wait(&self, most: std::time::Duration) -> bool {
+        self.inbox.as_ref().is_some_and(|inbox| inbox.wait(most))
     }
 
     #[cfg(test)]
     pub(super) fn push_for_test(&mut self, result: FallbackResult) {
-        let inbox = self.inbox.get_or_insert_with(|| Arc::new(Inbox::new()));
-        inbox.push(result);
+        let inbox = self.inbox.get_or_insert_default();
+        inbox.asking(|| { inbox.push(result); true });
         if let Some(waker) = self.waker.as_ref() {
             waker();
         }
@@ -640,6 +614,15 @@ impl TextSystem {
     #[doc(hidden)]
     pub fn async_fallbacks_ready(&self) -> bool {
         self.fallbacks.async_load.is_ready()
+    }
+
+    /// Waits up to `most` for the system fallback fonts being loaded in the background, for a first
+    /// frame that is to have them. True when some have arrived and are waiting to be registered on
+    /// the next frame; false at once when none are being loaded.
+    #[doc(hidden)]
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wait_for_async_fallbacks(&self, most: std::time::Duration) -> bool {
+        self.fallbacks.async_load.wait(most)
     }
 
     /// Registers any background-loaded system fallback fonts that have arrived since the last
