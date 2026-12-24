@@ -1,0 +1,1 @@
+- macOS: the traffic lights `Titlebar::controls_in_full_screen` keeps at the app's spot show their glyphs while the pointer is over any of them. On macOS 27, Close never showed its own, and Zoom showed its own only at times.

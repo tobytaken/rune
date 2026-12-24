@@ -52,7 +52,7 @@ pub(crate) struct GroupIvars {
 
 define_class!(
     /// The stand-in traffic lights' group: AppKit asks it whether the pointer is in the group
-    /// (`_mouseInGroup:`), to draw each button's glyph, as it asks the titlebar's own.
+    /// (`_mouseInGroup:`), to give each button its glyph, as it asks the titlebar's own.
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[name = "RuneFullScreenLights"]
     #[ivars = GroupIvars]
@@ -101,6 +101,9 @@ impl LightsGroup {
         self.ivars().hover.set(inside);
         for view in self.subviews().iter() {
             view.setNeedsDisplay(true);
+            // On macOS 27 a button asks the group, and takes its glyph, as it's laid out, not as it
+            // draws. The green one asks as the pointer enters it too, often before the group hears.
+            view.setNeedsLayout(true);
         }
     }
 }
