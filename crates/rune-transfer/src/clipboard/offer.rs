@@ -19,6 +19,16 @@ pub use super::mime::{MIME_HTML, MIME_PNG, MIME_RTF, MIME_TEXT_PLAIN, MIME_TEXT_
 #[cfg_attr(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))), allow(dead_code))]
 pub const MIME_PASSWORD_HINT: &str = "x-kde-passwordManagerHint";
 
+/// The format a concealed offer carries for clipboard managers to skip it, and what it holds:
+/// KDE's hint, which GNOME's and other Linux managers read too, and nspasteboard.org's type on
+/// macOS. Windows and iOS say it beside the formats (`ClipboardOffer::is_concealed`).
+#[cfg(target_os = "macos")]
+const CONCEALED: Option<(&str, &[u8])> = Some(("org.nspasteboard.ConcealedType", b""));
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+const CONCEALED: Option<(&str, &[u8])> = Some((MIME_PASSWORD_HINT, b"secret"));
+#[cfg(not(any(target_os = "macos", all(unix, not(any(target_os = "ios", target_os = "android"))))))]
+const CONCEALED: Option<(&str, &[u8])> = None;
+
 /// Which X11 / Wayland selection a clipboard read targets.
 #[cfg_attr(not(any(test, all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +141,7 @@ pub struct ClipboardOffer {
     entries: Vec<OfferEntry>,
     url_title: Option<String>,
     on_lost: Option<LostNotice>,
+    concealed: bool,
 }
 
 impl ClipboardOffer {
@@ -224,6 +235,32 @@ impl ClipboardOffer {
     /// Like [`Self::url`], attaching an optional display title (`public.url-name` on macOS).
     pub fn url_with_title(self, url: impl AsRef<str>, title: impl AsRef<str>) -> Self {
         self.put_url(url.as_ref(), uri_list::sanitize_url_title(title.as_ref()))
+    }
+
+    /// Asks clipboard managers and histories to leave this copy out, whatever it holds: a picture,
+    /// files or text. Pasting it works as ever, and it stays until something else is copied. For
+    /// text that should also be wiped after a while, use `Tx::copy_secret`.
+    ///
+    /// Linux offers `x-kde-passwordManagerHint` beside the other formats, macOS
+    /// `org.nspasteboard.ConcealedType`; Windows keeps it out of its clipboard history, and iOS on
+    /// the device. Android and the web have nothing to say it with.
+    ///
+    /// ```
+    /// # use rune_transfer::ClipboardOffer;
+    /// let offer = ClipboardOffer::new().mime("image/png", b"...".to_vec()).concealed();
+    /// assert!(offer.is_concealed());
+    /// ```
+    pub fn concealed(mut self) -> Self {
+        self.concealed = true;
+        match CONCEALED {
+            Some((mime, bytes)) => self.mime(mime, bytes),
+            None => self,
+        }
+    }
+
+    /// Whether clipboard managers are asked to leave this copy out ([`Self::concealed`]).
+    pub fn is_concealed(&self) -> bool {
+        self.concealed
     }
 
     fn put_url(mut self, url: &str, title: Option<String>) -> Self {
@@ -406,6 +443,7 @@ impl std::fmt::Debug for ClipboardOffer {
         f.debug_struct("ClipboardOffer")
             .field("formats", &self.formats())
             .field("has_on_lost", &self.on_lost.is_some())
+            .field("concealed", &self.concealed)
             .finish()
     }
 }

@@ -1,0 +1,1 @@
+- `ClipboardOffer::concealed` asks clipboard managers and histories to leave a copy out whatever it holds, such as a picture, as `Tx::copy_secret` already did for text: `x-kde-passwordManagerHint` on Linux, `org.nspasteboard.ConcealedType` on macOS, no clipboard history on Windows, and the device alone on iOS.

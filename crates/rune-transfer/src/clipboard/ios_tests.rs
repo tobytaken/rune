@@ -138,6 +138,15 @@ fn ios_prepare_offer_maps_standard_mimes_and_custom_types() {
 }
 
 #[test]
+fn ios_a_concealed_picture_stays_on_the_device() {
+    let picture = ClipboardOffer::new().mime("image/png", sample_png());
+    assert!(!prepare_offer(&picture, false).unwrap().local_only);
+    let concealed = prepare_offer(&picture.concealed(), false).unwrap();
+    assert!(concealed.local_only);
+    assert!(concealed.entries.contains(&(UTI_PNG.into(), IosItemValue::Data(sample_png()))));
+}
+
+#[test]
 fn ios_map_pasteboard_types_normalizes_utis_and_deduplicates() {
     let types = map_pasteboard_types([
         "public.utf8-plain-text".into(),

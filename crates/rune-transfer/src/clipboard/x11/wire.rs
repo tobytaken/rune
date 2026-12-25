@@ -238,7 +238,7 @@ impl Backend for X11Board {
 
     fn write_offer(&mut self, offer: &ClipboardOffer, secret: bool) -> Result<(), String> {
         let (reply, rx) = mpsc::channel();
-        if !self.send(Cmd::WriteOffer(Box::new(WriteOfferCmd { offer: offer.clone(), secret, reply }))) {
+        if !self.send(Cmd::WriteOffer(Box::new(WriteOfferCmd { offer: offer.clone(), secret: secret || offer.is_concealed(), reply }))) {
             offer.fire_lost();
             return Err("X11 clipboard worker stopped".into());
         }

@@ -570,3 +570,20 @@ fn web_urls_write_public_url_and_url_name_and_round_trip() {
     assert_eq!(file_back.files(), &files[..]);
     assert_eq!(file_back.url(), None);
 }
+
+#[test]
+fn a_concealed_picture_is_marked_on_the_pasteboard_beside_its_png() {
+    let Some(pb) = test_pasteboard::unique() else {
+        return;
+    };
+    let png = crate::clipboard::ClipboardImage::from_rgba(1, 1, &[1, 2, 3, 255]).unwrap();
+    let offer = ClipboardOffer::new().image(&png);
+    let marked = |pb: &NSPasteboard| {
+        available_formats(pb).iter().any(|t| t == "org.nspasteboard.ConcealedType")
+    };
+    write_offer(&pb, &offer).unwrap();
+    assert!(!marked(&pb));
+    write_offer(&pb, &offer.concealed()).unwrap();
+    assert!(marked(&pb));
+    assert_eq!(read_format(&pb, MIME_PNG).as_deref(), Some(png.png()));
+}

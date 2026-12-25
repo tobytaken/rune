@@ -165,7 +165,7 @@ pub(super) fn prepare_offer(offer: &ClipboardOffer, secret: bool) -> Result<IosW
     }
     Ok(IosWritePlan {
         entries,
-        local_only: false,
+        local_only: offer.is_concealed(),
         expiration_secs: None,
     })
 }

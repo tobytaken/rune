@@ -166,7 +166,7 @@ impl Backend for arboard::Clipboard {
         }
         #[cfg(target_os = "windows")]
         {
-            super::windows::win32::write_offer(offer, secret)
+            super::windows::win32::write_offer(offer, secret || offer.is_concealed())
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {

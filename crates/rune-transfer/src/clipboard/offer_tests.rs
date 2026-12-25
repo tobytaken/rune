@@ -563,3 +563,32 @@ fn clipboard_content_and_offer_url_round_trip_and_linux_uri_list() {
     assert_eq!(file_read.files(), &[std::path::PathBuf::from("/tmp/doc.pdf")]);
     assert_eq!(file_read.url(), None);
 }
+
+/// The format a concealed copy carries for clipboard managers, and what it holds.
+#[cfg(target_os = "macos")]
+const MARK: (&str, &[u8]) = ("org.nspasteboard.ConcealedType", b"");
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+const MARK: (&str, &[u8]) = ("x-kde-passwordManagerHint", b"secret");
+
+#[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
+#[test]
+fn a_concealed_picture_carries_the_mark_clipboard_managers_skip_and_a_plain_one_doesnt() {
+    let png = ClipboardImage::from_rgba(1, 1, &[1, 2, 3, 255]).unwrap();
+    let plain = ClipboardOffer::new().image(&png);
+    assert!(!plain.is_concealed());
+    assert_eq!(plain.formats(), [MIME_PNG]);
+
+    let concealed = plain.concealed();
+    assert!(concealed.is_concealed());
+    assert_eq!(concealed.formats(), [MIME_PNG, MARK.0], "the picture first, so a paste takes it");
+    assert_eq!(concealed.resolve(MARK.0).as_deref(), Some(MARK.1));
+    assert_eq!(concealed.resolve(MIME_PNG).as_deref(), Some(png.png()));
+
+    // Through a clipboard, beside the picture, until the next copy.
+    let board = memory();
+    board.handle(Request::Write(ClipboardWrite::offer(concealed), None));
+    assert_eq!(board.available_formats(), [MIME_PNG, MARK.0]);
+    assert_eq!(board.content().unwrap().image().map(ClipboardImage::png), Some(png.png()));
+    board.handle(Request::Write(ClipboardWrite::offer(ClipboardOffer::new().image(&png)), None));
+    assert_eq!(board.available_formats(), [MIME_PNG]);
+}
